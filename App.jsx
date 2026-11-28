@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 
-// ================= ЗИМНИЙ СНЕГ (С ПОГОДОЙ) =================
+// ================= ФИЗИКА СНЕГА =================
 const SnowCanvas = ({ intensity }) => {
   const canvasRef = useRef(null);
   useEffect(() => {
@@ -36,30 +36,192 @@ const SnowCanvas = ({ intensity }) => {
 const Confetti = () => {
   const pieces = Array.from({ length: 70 }).map((_, i) => {
     const colors = ['#ff3b30', '#00e676', '#32ade6', '#ffcc00', '#af52de', '#ffffff'];
-    return {
-      id: i,
-      left: Math.random() * 100,
-      color: colors[Math.floor(Math.random() * colors.length)],
-      delay: Math.random() * 0.3,
-      duration: Math.random() * 1.5 + 1.5,
-      size: Math.random() * 8 + 6,
-      rotation: Math.random() * 360,
-    };
+    return { id: i, left: Math.random() * 100, color: colors[Math.floor(Math.random() * colors.length)], delay: Math.random() * 0.3, duration: Math.random() * 1.5 + 1.5, size: Math.random() * 8 + 6, rotation: Math.random() * 360 };
   });
-
   return (
     <div className="confetti-container">
       {pieces.map(p => (
-        <div
-          key={p.id} className="confetti-piece"
-          style={{
-            left: `${p.left}%`, backgroundColor: p.color,
-            animationDelay: `${p.delay}s`, animationDuration: `${p.duration}s`,
-            width: `${p.size}px`, height: `${p.size}px`,
-            transform: `rotate(${p.rotation}deg)`,
-          }}
-        />
+        <div key={p.id} className="confetti-piece" style={{ left: `${p.left}%`, backgroundColor: p.color, animationDelay: `${p.delay}s`, animationDuration: `${p.duration}s`, width: `${p.size}px`, height: `${p.size}px`, transform: `rotate(${p.rotation}deg)` }} />
       ))}
+    </div>
+  );
+};
+
+// ================= MINES =================
+const MinesGame = ({ onWin, balance, setBalance }) => {
+  const [bet, setBet] = useState('');
+  const [grid, setGrid] = useState([]);
+  const [isActive, setIsActive] = useState(false);
+  const [mineCount, setMineCount] = useState(3);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [showGiftModal, setShowGiftModal] = useState(false);
+  const [currentMult, setCurrentMult] = useState(1);
+
+  const startGame = () => {
+    const amt = parseFloat(bet);
+    if (isNaN(amt) || amt <= 0 || amt > balance) return alert('Недостаточно средств!');
+    setBalance(prev => prev - amt);
+    setIsActive(true);
+    setCurrentMult(1);
+    
+    const newGrid = Array(25).fill({ type: 'safe', revealed: false });
+    let placed = 0;
+    while (placed < mineCount) {
+      const idx = Math.floor(Math.random() * 25);
+      if (newGrid[idx].type === 'safe') { newGrid[idx] = { type: 'mine', revealed: false }; placed++; }
+    }
+    setGrid([...newGrid]);
+  };
+
+  const reveal = (idx) => {
+    if (!isActive || grid[idx].revealed) return;
+    const newGrid = [...grid];
+    newGrid[idx].revealed = true;
+    setGrid(newGrid);
+
+    if (newGrid[idx].type === 'mine') {
+      setGrid(newGrid.map(c => ({ ...c, revealed: true })));
+      setIsActive(false);
+      onWin(parseFloat(bet), 'Взрыв', false);
+      setTimeout(() => alert('💥 Вы попали на мину!'), 100);
+    } else {
+      const revealedCount = newGrid.filter(c => c.revealed && c.type === 'safe').length;
+      const newMult = 1 + (revealedCount * 0.15);
+      setCurrentMult(newMult);
+      
+      if (revealedCount === 25 - mineCount) {
+        const winAmt = (parseFloat(bet) * newMult).toFixed(2);
+        setBalance(prev => parseFloat((prev + parseFloat(winAmt)).toFixed(3)));
+        setIsActive(false);
+        onWin(parseFloat(bet), `x${newMult.toFixed(2)}`, true);
+        setTimeout(() => alert(`🎉 Поле очищено! Выигрыш ${winAmt} GRAM`), 100);
+      }
+    }
+  };
+
+  return (
+    <div className="game-screen fade-in" style={{ paddingBottom: '120px' }}>
+      <div className="mines-multiplier-bar">
+        {['1.10x', '1.26x', '1.45x', '1.68x', '1.96x', '2.4x', '560.62x'].map((m, i) => (
+          <div key={i} className={`mult-box ${i === 6 ? 'highlight' : ''}`}>{m}</div>
+        ))}
+      </div>
+      <div className="mines-grid-new">
+        {grid.length > 0 ? grid.map((c, i) => (
+          <div key={i} className={`mine-cell ${c.revealed ? 'revealed' : ''}`} onClick={() => reveal(i)}>
+            {c.revealed ? (c.type === 'mine' ? '💥' : '💎') : ''}
+          </div>
+        )) : Array(25).fill(null).map((_, i) => <div key={i} className="mine-cell empty"></div>)}
+      </div>
+      
+      <div className="mines-bet-panel-new">
+        <input type="number" placeholder="Введите сумму ставки" value={bet} onChange={e => setBet(e.target.value)} disabled={isActive} />
+        <div className="mines-controls-row" style={{ position: 'relative' }}>
+          <button className="mines-icon-btn gift-bg" onClick={() => setShowGiftModal(true)}></button>
+          <button className="mines-icon-btn star-bg"></button>
+          <div className="mines-amount-selector"><span>Сумма</span> <span>💎</span></div>
+          <div className="mines-dropdown" onClick={() => setShowDropdown(!showDropdown)}>
+            <span>{mineCount}</span> <span className="arrow-down" style={{fontSize: '10px'}}>▼</span>
+          </div>
+          {showDropdown && (
+            <div className="custom-dropdown-list glass">
+              {Array.from({ length: 24 }).map((_, i) => (
+                <div key={i + 1} className={`dropdown-item ${mineCount === i + 1 ? 'active' : ''}`} onClick={(e) => { e.stopPropagation(); setMineCount(i + 1); setShowDropdown(false); }}>
+                  {mineCount === i + 1 ? '✓ ' : ''}{i + 1}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <button className="mines-play-btn" onClick={startGame} disabled={isActive}>{isActive ? `Забрать x${currentMult.toFixed(2)}` : 'Сделать ставку'}</button>
+      </div>
+
+      {showGiftModal && (
+        <div className="bottom-sheet-overlay" onClick={() => setShowGiftModal(false)}>
+          <div className="bottom-sheet" onClick={e => e.stopPropagation()}>
+            <div className="sheet-header"><h3>Ставка подарком</h3><button className="close-sheet" onClick={() => setShowGiftModal(false)}>✕</button></div>
+            <div className="sheet-content">
+              <div className="gift-icon-large"><div className="star-shape">✦</div></div>
+              <h2>Нет доступных подарков</h2>
+              <p>Отправьте подарки в <span>@giftbackpack</span> и играйте в Mines</p>
+              <button className="sheet-btn primary">Отправить подарки</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ================= CRASH =================
+const CrashGame = ({ onWin, balance, setBalance }) => {
+  const [bet, setBet] = useState('');
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [multiplier, setMultiplier] = useState(1.00);
+  const [result, setResult] = useState(null);
+  const [rocketY, setRocketY] = useState(100);
+
+  const playSound = () => {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctx = new AudioContext();
+    const bufferSize = ctx.sampleRate * 0.5;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource(); noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.setValueAtTime(1000, ctx.currentTime); filter.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.4);
+    const gain = ctx.createGain(); gain.gain.setValueAtTime(0.3, ctx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+    noise.connect(filter); filter.connect(gain); gain.connect(ctx.destination); noise.start();
+  };
+
+  const start = () => {
+    const amt = parseFloat(bet);
+    if (isNaN(amt) || amt <= 0 || amt > balance) return alert('Недостаточно средств!');
+    setBalance(prev => prev - amt);
+    setIsPlaying(true); setResult(null); setMultiplier(1.00); setRocketY(100);
+
+    const crashPoint = Math.random() < 0.05 ? 1.00 : parseFloat((Math.random() * 10 + 1).toFixed(2));
+    let current = 1.00;
+
+    const interval = setInterval(() => {
+      current += 0.02;
+      setMultiplier(parseFloat(current.toFixed(2)));
+      setRocketY(prev => Math.max(0, prev - 0.5));
+
+      if (current >= crashPoint) {
+        clearInterval(interval);
+        setIsPlaying(false);
+        playSound();
+        setResult({ win: false, msg: `Улетела на x${crashPoint}` });
+        onWin(amt, `x${crashPoint}`, false);
+      }
+    }, 40);
+
+    setTimeout(() => {
+      clearInterval(interval);
+      if (isPlaying) {
+        setIsPlaying(false);
+        const winAmt = (amt * current).toFixed(2);
+        setBalance(prev => parseFloat((prev + parseFloat(winAmt)).toFixed(3)));
+        setResult({ win: true, msg: `Забрали x${current.toFixed(2)}` });
+        onWin(amt, `x${current.toFixed(2)}`, true);
+      }
+    }, 10000);
+  };
+
+  return (
+    <div className="game-screen fade-in">
+      <h2 className="section-title">Ракетка</h2>
+      <div className="crash-graph glass">
+        <div className="crash-rocket" style={{ top: `${rocketY}%` }}>🚀</div>
+        <div className="crash-multiplier" style={{ color: result?.win === false ? '#ff4d4d' : '#00e676' }}>x{multiplier.toFixed(2)}</div>
+        {result && <p style={{ color: result.win ? '#00e676' : '#ff4d4d', textAlign: 'center', marginTop: '10px' }}>{result.msg}</p>}
+      </div>
+      <div className="bet-input-group">
+        <input type="number" placeholder="Сумма GRAM" value={bet} onChange={e => setBet(e.target.value)} disabled={isPlaying} />
+        <button className="btn-primary" onClick={start} disabled={isPlaying}>{isPlaying ? 'Летим...' : 'Запустить'}</button>
+      </div>
     </div>
   );
 };
@@ -73,25 +235,20 @@ const PlinkoGame = ({ onWin, balance, setBalance }) => {
   const animationRef = useRef();
 
   const pegs = [];
-  const rows = 8;
-  const pegRadius = 4;
-  const ballRadius = 8;
-  for (let r = 0; r < rows; r++) {
+  for (let r = 0; r < 8; r++) {
     for (let c = 0; c <= r; c++) {
-      pegs.push({ x: 150 + (c - r / 2) * 30, y: 50 + r * 30, radius: pegRadius, hit: false });
+      pegs.push({ x: 150 + (c - r / 2) * 30, y: 50 + r * 30, radius: 4, hit: false });
     }
   }
 
   const startGame = () => {
     const amount = parseFloat(bet);
     if (isNaN(amount) || amount <= 0 || amount > balance) return alert('Недостаточно средств!');
-    setBalance(prev => prev - amount);
-    setIsPlaying(true);
-    setResult(null);
+    setBalance(prev => prev - amount); setIsPlaying(true); setResult(null);
 
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
-    let ball = { x: 150, y: 20, vx: 0, vy: 0, radius: ballRadius };
+    let ball = { x: 150, y: 20, vx: 0, vy: 0, radius: 8 };
     let pegHits = pegs.map(p => ({ ...p, hit: false }));
 
     const animate = () => {
@@ -118,11 +275,11 @@ const PlinkoGame = ({ onWin, balance, setBalance }) => {
 
         if (ball.y > 300) {
           setIsPlaying(false);
-          const multiplier = [0.2, 0.5, 1.2, 2, 5, 2, 1.2, 0.5, 0.2][Math.floor(Math.random() * 9)];
-          const winAmt = (amount * multiplier).toFixed(2);
+          const mult = [0.2, 0.5, 1.2, 2, 5, 2, 1.2, 0.5, 0.2][Math.floor(Math.random() * 9)];
+          const winAmt = (amount * mult).toFixed(2);
           setBalance(prev => parseFloat((prev + parseFloat(winAmt)).toFixed(3)));
-          setResult({ mult: multiplier, win: winAmt });
-          onWin(amount, `x${multiplier}`, multiplier > 1);
+          setResult({ mult, win: winAmt });
+          onWin(amount, `x${mult}`, mult > 1);
           return;
         }
       }
@@ -138,11 +295,7 @@ const PlinkoGame = ({ onWin, balance, setBalance }) => {
       <h2 className="section-title">Plinko</h2>
       <div className="plinko-board glass">
         <canvas ref={canvasRef} width={300} height={300} />
-        {result && (
-          <div className={`plinko-result ${result.mult >= 1 ? 'win' : 'lose'}`}>
-            {result.mult >= 1 ? '🎉 ВЫИГРЫШ' : '💥 ПРОИГРЫШ'} <br/> x{result.mult} ({result.win} GRAM)
-          </div>
-        )}
+        {result && <div className={`plinko-result ${result.mult >= 1 ? 'win' : 'lose'}`}>{result.mult >= 1 ? '🎉 ВЫИГРЫШ' : '💥 ПРОИГРЫШ'} <br/> x{result.mult} ({result.win} GRAM)</div>}
       </div>
       <div className="bet-input-group">
         <input type="number" placeholder="Сумма GRAM" value={bet} onChange={(e) => setBet(e.target.value)} disabled={isPlaying} />
@@ -165,34 +318,18 @@ const UpgradeGame = ({ onWin, balance, setBalance, gifts }) => {
   const [showTargets, setShowTargets] = useState(false);
 
   useEffect(() => {
-    if (selectedGift && targetGift) {
-      const rawChance = (selectedGift.price / targetGift.price) * 0.95; 
-      setChance(parseFloat((rawChance * 100).toFixed(1)));
-    } else setChance(50);
+    if (selectedGift && targetGift) setChance(parseFloat(((selectedGift.price / targetGift.price) * 0.95 * 100).toFixed(1)));
+    else setChance(50);
   }, [selectedGift, targetGift]);
-
-  const handleSelectGift = (gift) => {
-    setSelectedGift(gift); setShowInventory(false);
-    if (targetGift) setChance(parseFloat(((gift.price / targetGift.price) * 0.95 * 100).toFixed(1)));
-  };
-
-  const handleSelectTarget = (gift) => {
-    setTargetGift(gift); setShowTargets(false);
-    if (selectedGift) setChance(parseFloat(((selectedGift.price / gift.price) * 0.95 * 100).toFixed(1)));
-  };
 
   const applyMultiplier = (mult) => {
     if (!selectedGift) return alert('Сначала выберите свой подарок!');
-    const targetPrice = selectedGift.price * mult;
-    setTargetGift({ ...selectedGift, price: targetPrice, id: 'target_' + Date.now() });
-    setChance(parseFloat(((selectedGift.price / targetPrice) * 0.95 * 100).toFixed(1)));
+    setTargetGift({ ...selectedGift, price: selectedGift.price * mult, id: 't' + Date.now() });
   };
 
   const applyChance = (targetChance) => {
     if (!selectedGift) return alert('Сначала выберите свой подарок!');
-    const targetPrice = (selectedGift.price / (targetChance / 100)) * 0.95;
-    setTargetGift({ ...selectedGift, price: targetPrice, id: 'target_' + Date.now() });
-    setChance(targetChance);
+    setTargetGift({ ...selectedGift, price: (selectedGift.price / (targetChance / 100)) * 0.95, id: 't' + Date.now() });
   };
 
   const startGame = () => {
@@ -202,15 +339,13 @@ const UpgradeGame = ({ onWin, balance, setBalance, gifts }) => {
 
     const isWin = Math.random() * 100 < chance;
     let targetAngle = isWin ? Math.random() * (chance * 3.6) : (chance * 3.6) + Math.random() * ((100 - chance) * 3.6);
-    const extraSpins = isFastSpin ? 720 : 1800; 
-    setRotation(rotation + extraSpins + targetAngle);
+    setRotation(rotation + (isFastSpin ? 720 : 1800) + targetAngle);
 
     setTimeout(() => {
       setIsSpinning(false);
       if (isWin) {
-        const winAmt = targetGift.price;
-        setBalance(prev => parseFloat((prev + winAmt).toFixed(3)));
-        setResult({ win: true, amt: winAmt });
+        setBalance(prev => parseFloat((prev + targetGift.price).toFixed(3)));
+        setResult({ win: true, amt: targetGift.price });
         onWin(selectedGift.price, `x${(targetGift.price / selectedGift.price).toFixed(2)}`, true);
       } else {
         setResult({ win: false });
@@ -225,40 +360,27 @@ const UpgradeGame = ({ onWin, balance, setBalance, gifts }) => {
   return (
     <div className="game-screen fade-in" style={{ paddingBottom: '120px' }}>
       {result && result.win && <Confetti />}
-      
       <div className="upgrade-wheel-container">
         <div className="upgrade-pointer"></div>
         <svg className="upgrade-svg-wheel" viewBox="0 0 300 300" style={{ transform: `rotate(${rotation}deg)`, transition: isSpinning ? `transform ${isFastSpin ? '1s' : '4s'} cubic-bezier(0.05, 0.9, 0.1, 1)` : 'none' }}>
           <circle cx="150" cy="150" r={radius} fill="#1c1c24" stroke="#333" strokeWidth="10" />
-          <circle cx="150" cy="150" r={radius} fill="none" stroke="#00e676" strokeWidth="15" strokeDasharray={`${(chance / 100) * circumference} ${circumference}`} strokeDashoffset={circumference * 0.25} transform="rotate(-90 150 150)" style={{ filter: 'drop-shadow(0 0 10px rgba(0,230,118,0.5))', transition: 'stroke-dasharray 0.5s ease' }} />
-          <circle cx="150" cy="150" r={radius} fill="none" stroke="#ff4d4d" strokeWidth="15" strokeDasharray={`${((100 - chance) / 100) * circumference} ${circumference}`} strokeDashoffset={circumference * 0.25 - ((chance / 100) * circumference)} transform="rotate(-90 150 150)" style={{ opacity: 0.3, transition: 'stroke-dasharray 0.5s ease' }} />
-          {Array.from({ length: 40 }).map((_, i) => <line key={i} x1="150" y1="10" x2="150" y2="20" stroke="rgba(255,255,255,0.3)" strokeWidth="2" transform={`rotate(${i * 9} 150 150)`} />)}
+          <circle cx="150" cy="150" r={radius} fill="none" stroke="#00e676" strokeWidth="15" strokeDasharray={`${(chance / 100) * circumference} ${circumference}`} strokeDashoffset={circumference * 0.25} transform="rotate(-90 150 150)" style={{ filter: 'drop-shadow(0 0 10px rgba(0,230,118,0.5))' }} />
+          <circle cx="150" cy="150" r={radius} fill="none" stroke="#ff4d4d" strokeWidth="15" strokeDasharray={`${((100 - chance) / 100) * circumference} ${circumference}`} strokeDashoffset={circumference * 0.25 - ((chance / 100) * circumference)} transform="rotate(-90 150 150)" style={{ opacity: 0.3 }} />
         </svg>
-
         <div className="upgrade-center-circle glass">
           {result ? (result.win ? <span className="win-text">УСПЕХ</span> : <span className="lose-text">КРАШ</span>) : (
-            <><div className="gift-icon-center">🎁</div><span className="chance-text">{selectedGift && targetGift ? `${chance}%` : 'ВЫБЕРИТЕ ПОДАРКИ'}</span></>
+            <><div className="gift-icon-center">🎁</div><span className="chance-text">{selectedGift && targetGift ? `${chance}%` : 'ВЫБЕРИТЕ'}</span></>
           )}
         </div>
       </div>
 
       <div className="upgrade-selection-row">
         <div className="upgrade-select-box glass" onClick={() => setShowInventory(true)}>
-          {selectedGift ? (
-            <div className="selected-gift-preview"><div className="gift-img-circle">{selectedGift.image ? <img src={selectedGift.image} /> : '🎁'}</div><span>{selectedGift.price} GRAM</span></div>
-          ) : (
-            <><div className="plus-circle">+</div><span className="box-title">Выберите подарки</span><span className="box-sub">Из вашего инвентаря</span></>
-          )}
+          {selectedGift ? <div className="selected-gift-preview"><div className="gift-img-circle">{selectedGift.image ? <img src={selectedGift.image} /> : '🎁'}</div><span>{selectedGift.price} GRAM</span></div> : <><div className="plus-circle">+</div><span className="box-title">Выбрать</span><span className="box-sub">Подарок</span></>}
         </div>
-
         <div className="upgrade-arrow"><div className="arrow-circle">→</div></div>
-
         <div className="upgrade-select-box glass" onClick={() => setShowTargets(true)}>
-          {targetGift ? (
-            <div className="selected-gift-preview"><div className="gift-img-circle">{targetGift.image ? <img src={targetGift.image} /> : '🎁'}</div><span>{targetGift.price.toFixed(2)} GRAM</span></div>
-          ) : (
-            <><div className="plus-circle empty">+</div><span className="box-title">Выберите цель</span><span className="box-sub">Или пресет ниже</span></>
-          )}
+          {targetGift ? <div className="selected-gift-preview"><div className="gift-img-circle">{targetGift.image ? <img src={targetGift.image} /> : '🎁'}</div><span>{targetGift.price.toFixed(2)} GRAM</span></div> : <><div className="plus-circle empty">+</div><span className="box-title">Цель</span><span className="box-sub">Пресет</span></>}
         </div>
       </div>
 
@@ -277,7 +399,7 @@ const UpgradeGame = ({ onWin, balance, setBalance, gifts }) => {
       </div>
 
       <button className={`upgrade-start-btn ${selectedGift && targetGift ? 'active' : ''}`} onClick={startGame} disabled={isSpinning || !selectedGift || !targetGift}>
-        {isSpinning ? 'Улучшаем...' : 'Выберите подарки для улучшения'}
+        {isSpinning ? 'Улучшаем...' : 'Запустить'}
       </button>
 
       {showInventory && (
@@ -285,28 +407,17 @@ const UpgradeGame = ({ onWin, balance, setBalance, gifts }) => {
           <div className="bottom-sheet" onClick={e => e.stopPropagation()}>
             <div className="sheet-header"><h3>Выберите подарок</h3><button className="close-sheet" onClick={() => setShowInventory(false)}>✕</button></div>
             <div className="inventory-list-modal">
-              {gifts.map(g => (
-                <div key={g.id} className="inv-item-row" onClick={() => handleSelectGift(g)}>
-                  <div className="inv-img">{g.image ? <img src={g.image} /> : '🎁'}</div>
-                  <div className="inv-info"><span>{g.name}</span><span className="price">{g.price} GRAM</span></div>
-                </div>
-              ))}
+              {gifts.map(g => <div key={g.id} className="inv-item-row" onClick={() => { setSelectedGift(g); setShowInventory(false); }}><div className="inv-img">{g.image ? <img src={g.image} /> : '🎁'}</div><div className="inv-info"><span>{g.name}</span><span className="price">{g.price} GRAM</span></div></div>)}
             </div>
           </div>
         </div>
       )}
-
       {showTargets && (
         <div className="bottom-sheet-overlay" onClick={() => setShowTargets(false)}>
           <div className="bottom-sheet" onClick={e => e.stopPropagation()}>
             <div className="sheet-header"><h3>Выберите цель</h3><button className="close-sheet" onClick={() => setShowTargets(false)}>✕</button></div>
             <div className="inventory-list-modal">
-              {gifts.map(g => (
-                <div key={g.id} className="inv-item-row" onClick={() => handleSelectTarget(g)}>
-                  <div className="inv-img">{g.image ? <img src={g.image} /> : '🎁'}</div>
-                  <div className="inv-info"><span>{g.name}</span><span className="price">{g.price} GRAM</span></div>
-                </div>
-              ))}
+              {gifts.map(g => <div key={g.id} className="inv-item-row" onClick={() => { setTargetGift(g); setShowTargets(false); }}><div className="inv-img">{g.image ? <img src={g.image} /> : '🎁'}</div><div className="inv-info"><span>{g.name}</span><span className="price">{g.price} GRAM</span></div></div>)}
             </div>
           </div>
         </div>
@@ -325,7 +436,6 @@ const PvpHub = ({ onWin, balance, setBalance }) => {
   const [mySide, setMySide] = useState(null);
   const [winner, setWinner] = useState(null);
   const [showResultModal, setShowResultModal] = useState(false);
-  const [activeTab, setActiveTab] = useState('all');
   const [players, setPlayers] = useState([
     { id: 1, name: 'Ice БОТ', team: 'ice', bet: 83.31, isBot: true, avatar: '🤖' },
     { id: 2, name: 'Fire БОТ', team: 'fire', bet: 9.91, isBot: true, avatar: '👹' }
@@ -347,8 +457,7 @@ const PvpHub = ({ onWin, balance, setBalance }) => {
       const timer = setInterval(() => {
         setTime(p => {
           if (p <= 1) {
-            clearInterval(timer); clearInterval(botInterval);
-            setPhase('result');
+            clearInterval(timer); clearInterval(botInterval); setPhase('result');
             const total = iceBank + fireBank;
             const iceWin = Math.random() * 100 < (iceBank / total) * 100;
             setWinner(iceWin ? 'ice' : 'fire');
@@ -391,20 +500,11 @@ const PvpHub = ({ onWin, balance, setBalance }) => {
         {phase === 'result' && <div className="arena-text">Победа {winner === 'ice' ? 'Ice' : 'Fire'}!</div>}
       </div>
 
-      <div className="pvp-tabs">
-        <button className={activeTab === 'all' ? 'active' : ''} onClick={() => setActiveTab('all')}>Все {players.length}</button>
-        <button className={activeTab === 'ice' ? 'active' : ''} onClick={() => setActiveTab('ice')}>❄️ Ice {players.filter(p=>p.team==='ice').length}</button>
-        <button className={activeTab === 'fire' ? 'active' : ''} onClick={() => setActiveTab('fire')}>🔥 Fire {players.filter(p=>p.team==='fire').length}</button>
-      </div>
-
       <div className="pvp-player-list">
-        {players.filter(p => activeTab === 'all' || p.team === activeTab).map(p => (
+        {players.map(p => (
           <div key={p.id} className="pvp-player-row glass">
             <div className="avatar">{p.avatar}</div>
-            <div className="info">
-              <div className="name">{p.name} <span className="tag">{p.isBot ? 'БОТ' : 'ВЫ'}</span></div>
-              <div className="perc">{((p.bet / (p.team === 'ice' ? iceBank : fireBank)) * 100).toFixed(1)}% команды {p.team}</div>
-            </div>
+            <div className="info"><div className="name">{p.name} <span className="tag">{p.isBot ? 'БОТ' : 'ВЫ'}</span></div><div className="perc">{((p.bet / (p.team === 'ice' ? iceBank : fireBank)) * 100).toFixed(1)}% команды {p.team}</div></div>
             <div className="bet-val">💎 {p.bet.toFixed(2)}</div>
           </div>
         ))}
@@ -433,11 +533,6 @@ const PvpHub = ({ onWin, balance, setBalance }) => {
               <div className="stat ice">❄️ Ice <span>ПОРАЖЕНИЕ</span> <b>6.76</b></div>
               <div className="stat fire">🔥 Fire <span>ПОБЕДА</span> <b>128.02</b></div>
             </div>
-            <div className="payouts-title">Выплаты <span>9 победителей</span></div>
-            <div className="payouts-list">
-              <div className="payout-row"><div className="avatar">👹</div><div className="name">Fire БОТ<br/><small>66.7%</small></div><div className="val">💎 4.05</div><div className="profit">+4.05</div></div>
-              <div className="payout-row"><div className="avatar">👤</div><div className="name">Dreamy Titan<br/><small>30.4%</small></div><div className="val">💎 1.85</div><div className="profit">+1.85</div></div>
-            </div>
           </div>
         </div>
       )}
@@ -454,17 +549,17 @@ const App = () => {
   const [activeTab, setActiveTab] = useState('home');
   const [history, setHistory] = useState(() => JSON.parse(localStorage.getItem('history') || '[]'));
   const [weather, setWeather] = useState(1);
-  const [showGiftModal, setShowGiftModal] = useState(false);
 
-  // АДМИН ДАННЫЕ
+  // ДАННЫЕ
   const [gifts, setGifts] = useState(() => JSON.parse(localStorage.getItem('gifts') || '[]'));
   const [cases, setCases] = useState(() => JSON.parse(localStorage.getItem('cases') || '[]'));
-  const [newGiftName, setNewGiftName] = useState('');
-  const [newGiftPrice, setNewGiftPrice] = useState('');
-  const [newGiftImage, setNewGiftImage] = useState('');
-  const [newCaseName, setNewCaseName] = useState('');
-  const [newCasePrice, setNewCasePrice] = useState('');
-  const [newCaseImage, setNewCaseImage] = useState('');
+  const [newGift, setNewGift] = useState({ name: '', price: '', image: '' });
+  const [newCase, setNewCase] = useState({ name: '', price: '', image: '' });
+  
+  // Добавление подарка в кейс
+  const [selectedCaseId, setSelectedCaseId] = useState('');
+  const [selectedGiftId, setSelectedGiftId] = useState('');
+  const [giftChance, setGiftChance] = useState('');
 
   useEffect(() => {
     localStorage.setItem('balance', JSON.stringify(balance));
@@ -478,14 +573,12 @@ const App = () => {
     return () => clearInterval(t);
   }, []);
 
-  const addLog = (game, bet, result, win) => {
-    setHistory(prev => [{ id: Date.now(), game, bet, result, win }, ...prev].slice(0, 10));
-  };
+  const addLog = (game, bet, result, win) => setHistory(prev => [{ id: Date.now(), game, bet, result, win }, ...prev].slice(0, 10));
 
   const handleAvatarClick = () => {
     const nc = clickCount + 1; setClickCount(nc);
     if (nc >= 5) {
-      const pwd = prompt("Введите пароль:");
+      const pwd = prompt("Пароль:");
       if (pwd === 'burmalbba') { setIsAdmin(true); localStorage.setItem('isAdmin', 'true'); alert('Админка активирована!'); }
       setClickCount(0);
     }
@@ -493,16 +586,25 @@ const App = () => {
   };
 
   const createGift = () => {
-    if (!newGiftName || !newGiftPrice) return alert('Заполните имя и цену');
-    setGifts(prev => [...prev, { id: 'g' + Date.now(), name: newGiftName, price: parseFloat(newGiftPrice), image: newGiftImage }]);
-    setNewGiftName(''); setNewGiftPrice(''); setNewGiftImage('');
+    if (!newGift.name || !newGift.price) return alert('Заполните имя и цену');
+    setGifts(prev => [...prev, { id: 'g' + Date.now(), ...newGift, price: parseFloat(newGift.price) }]);
+    setNewGift({ name: '', price: '', image: '' });
   };
 
   const createCase = () => {
-    if (!newCaseName || !newCasePrice) return alert('Заполните имя и цену');
-    setCases(prev => [...prev, { id: 'c' + Date.now(), name: newCaseName, price: parseFloat(newCasePrice), image: newCaseImage, items: [] }]);
-    setNewCaseName(''); setNewCasePrice(''); setNewCaseImage('');
+    if (!newCase.name || !newCase.price) return alert('Заполните имя и цену');
+    setCases(prev => [...prev, { id: 'c' + Date.now(), ...newCase, price: parseFloat(newCase.price), items: [] }]);
+    setNewCase({ name: '', price: '', image: '' });
   };
+
+  const addGiftToCase = () => {
+    if (!selectedCaseId || !selectedGiftId || !giftChance) return alert('Заполните все поля');
+    setCases(prev => prev.map(c => c.id === selectedCaseId ? { ...c, items: [...(c.items || []), { giftId: selectedGiftId, chance: parseFloat(giftChance) }] } : c));
+    alert('Подарок добавлен в кейс!'); setSelectedGiftId(''); setGiftChance('');
+  };
+
+  const deleteGift = (id) => { if(window.confirm('Удалить?')) setGifts(prev => prev.filter(g => g.id !== id)); };
+  const deleteCase = (id) => { if(window.confirm('Удалить?')) setCases(prev => prev.filter(c => c.id !== id)); };
 
   return (
     <div className="app-wrapper">
@@ -517,10 +619,14 @@ const App = () => {
       </header>
 
       <main className="app-content">
+        {/* ИГРЫ */}
+        {activeGame === 'pvp' && <PvpHub balance={balance} setBalance={setBalance} onWin={addLog} />}
         {activeGame === 'plinko' && <PlinkoGame balance={balance} setBalance={setBalance} onWin={addLog} />}
         {activeGame === 'upgrade' && <UpgradeGame balance={balance} setBalance={setBalance} onWin={addLog} gifts={gifts} />}
-        {activeGame === 'pvp' && <PvpHub balance={balance} setBalance={setBalance} onWin={addLog} />}
+        {activeGame === 'mines' && <MinesGame balance={balance} setBalance={setBalance} onWin={addLog} />}
+        {activeGame === 'crash' && <CrashGame balance={balance} setBalance={setBalance} onWin={addLog} />}
         
+        {/* ГЛАВНАЯ */}
         {!activeGame && activeTab === 'home' && (
           <div className="screen fade-in">
             <div className="live-ticker glass">
@@ -533,31 +639,98 @@ const App = () => {
             <h3 className="section-title">Игры</h3>
             <div className="modes-grid">
               <div className="mode-card glass" onClick={() => setActiveGame('pvp')}><span className="mode-name">PvP Hub</span><span className="mode-desc">Fire vs Ice</span></div>
+              <div className="mode-card glass" onClick={() => setActiveGame('mines')}><span className="mode-name">Mines</span><span className="mode-desc">Найди алмазы</span></div>
               <div className="mode-card glass" onClick={() => setActiveGame('plinko')}><span className="mode-name">Plinko</span><span className="mode-desc">Физика шарика</span></div>
               <div className="mode-card glass" onClick={() => setActiveGame('upgrade')}><span className="mode-name">Upgrade</span><span className="mode-desc">Шанс и Колесо</span></div>
-              <div className="mode-card glass" onClick={() => alert('Скоро')}><span className="mode-name">Mines</span><span className="mode-desc">Найди алмазы</span></div>
+              <div className="mode-card glass" onClick={() => setActiveGame('crash')}><span className="mode-name">Crash</span><span className="mode-desc">Лети к иксам</span></div>
+            </div>
+
+            <h3 className="section-title" style={{marginTop: '20px'}}>Кейсы</h3>
+            <div className="inventory-grid">
+              {cases.map(c => (
+                <div key={c.id} className="inventory-card glass">
+                  <div className="item-image">{c.image ? <img src={c.image} /> : '🎁'}</div>
+                  <div className="inv-name">{c.name}</div>
+                  <div className="inv-price">{c.price} GRAM</div>
+                </div>
+              ))}
             </div>
           </div>
         )}
 
+        {/* ИНВЕНТАРЬ */}
+        {!activeGame && activeTab === 'inventory' && (
+          <div className="screen fade-in">
+            <h2 className="section-title">Инвентарь</h2>
+            <div className="inventory-grid">
+              {gifts.map(g => (
+                <div key={g.id} className="inventory-card glass">
+                  <div className="item-image">{g.image ? <img src={g.image} /> : '🎁'}</div>
+                  <div className="inv-name">{g.name}</div>
+                  <div className="inv-price">{g.price} GRAM</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ПРОФИЛЬ */}
+        {!activeGame && activeTab === 'profile' && (
+          <div className="screen fade-in">
+            <h2 className="section-title">Профиль</h2>
+            <div className="profile-card glass">
+              <div className="avatar-large"></div>
+              <h3>{isAdmin ? 'Admin' : 'User'}</h3>
+              <p style={{color:'#aaa', fontSize: '12px'}}>VIP Уровень: Iron</p>
+              <div className="progress-bar"><div className="progress-fill" style={{width: '30%'}}></div></div>
+            </div>
+          </div>
+        )}
+
+        {/* АДМИНКА */}
         {!activeGame && activeTab === 'admin' && isAdmin && (
           <div className="screen fade-in">
             <h2 className="section-title" style={{color: '#ffd700'}}>Админка</h2>
+            
             <div className="admin-section glass">
               <h3>Создать подарок</h3>
-              <input type="text" placeholder="Название" value={newGiftName} onChange={e => setNewGiftName(e.target.value)} />
-              <input type="number" placeholder="Цена" value={newGiftPrice} onChange={e => setNewGiftPrice(e.target.value)} />
-              <input type="text" placeholder="Ссылка на картинку" value={newGiftImage} onChange={e => setNewGiftImage(e.target.value)} />
-              <button className="btn-primary" onClick={createGift}>Добавить</button>
+              <input type="text" placeholder="Название" value={newGift.name} onChange={e => setNewGift({...newGift, name: e.target.value})} />
+              <input type="number" placeholder="Цена" value={newGift.price} onChange={e => setNewGift({...newGift, price: e.target.value})} />
+              <input type="text" placeholder="Ссылка на картинку" value={newGift.image} onChange={e => setNewGift({...newGift, image: e.target.value})} />
+              <button className="btn-primary" onClick={createGift}>Добавить подарок</button>
+              
+              <div className="list-items">
+                {gifts.map(g => <div key={g.id} className="list-item">{g.name} ({g.price}) <button onClick={() => deleteGift(g.id)}>🗑️</button></div>)}
+              </div>
             </div>
+
             <div className="admin-section glass">
               <h3>Создать кейс</h3>
-              <input type="text" placeholder="Название" value={newCaseName} onChange={e => setNewCaseName(e.target.value)} />
-              <input type="number" placeholder="Цена" value={newCasePrice} onChange={e => setNewCasePrice(e.target.value)} />
-              <input type="text" placeholder="Ссылка на картинку" value={newCaseImage} onChange={e => setNewCaseImage(e.target.value)} />
-              <button className="btn-primary" onClick={createCase}>Создать</button>
+              <input type="text" placeholder="Название" value={newCase.name} onChange={e => setNewCase({...newCase, name: e.target.value})} />
+              <input type="number" placeholder="Цена" value={newCase.price} onChange={e => setNewCase({...newCase, price: e.target.value})} />
+              <input type="text" placeholder="Ссылка на картинку" value={newCase.image} onChange={e => setNewCase({...newCase, image: e.target.value})} />
+              <button className="btn-primary" onClick={createCase}>Создать кейс</button>
+
+              <div className="list-items">
+                {cases.map(c => <div key={c.id} className="list-item">{c.name} ({c.price}) <button onClick={() => deleteCase(c.id)}>🗑️</button></div>)}
+              </div>
             </div>
-            <button className="btn-primary" style={{background: '#ff3b30', marginTop: '20px'}} onClick={() => { setIsAdmin(false); localStorage.removeItem('isAdmin'); setActiveTab('home'); }}>Выйти</button>
+
+            <div className="admin-section glass">
+              <h3>Добавить подарок в кейс</h3>
+              <select onChange={e => setSelectedCaseId(e.target.value)}>
+                <option value="">Выберите кейс</option>
+                {cases.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <select onChange={e => setSelectedGiftId(e.target.value)}>
+                <option value="">Выберите подарок</option>
+                {gifts.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select>
+              <input type="number" placeholder="Шанс выпадения (%)" value={giftChance} onChange={e => setGiftChance(e.target.value)} />
+              <button className="btn-primary" onClick={addGiftToCase}>Добавить в кейс</button>
+            </div>
+
+            <button className="btn-primary" style={{background: '#ff3b30', marginTop: '20px'}} onClick={() => { setIsAdmin(false); localStorage.removeItem('isAdmin'); setActiveTab('home'); }}>Выйти из админки</button>
           </div>
         )}
       </main>
@@ -566,10 +739,8 @@ const App = () => {
 
       <nav className="bottom-nav glass">
         <button className={activeTab === 'inventory' ? 'active' : ''} onClick={() => { setActiveTab('inventory'); setActiveGame(null); }}><div className="nav-icon"></div> <span>Инвентарь</span></button>
-        <button className={activeTab === 'invite' ? 'active' : ''} onClick={() => alert('Скоро!')}><div className="nav-icon"></div> <span>Пригласить</span></button>
         <button className={activeTab === 'home' ? 'active' : ''} onClick={() => { setActiveTab('home'); setActiveGame(null); }}><div className="nav-icon"></div> <span>Главная</span></button>
-        <button className={activeTab === 'rating' ? 'active' : ''} onClick={() => alert('Скоро!')}><div className="nav-icon"></div> <span>Рейтинг</span></button>
-        <button className={activeTab === 'tasks' ? 'active' : ''} onClick={() => alert('Скоро!')}><div className="nav-icon"></div> <span>Награды</span><div className="nav-badge">7</div></button>
+        <button className={activeTab === 'profile' ? 'active' : ''} onClick={() => { setActiveTab('profile'); setActiveGame(null); }}><div className="nav-icon"></div> <span>Профиль</span></button>
         {isAdmin && <button className={activeTab === 'admin' ? 'active' : ''} onClick={() => { setActiveTab('admin'); setActiveGame(null); }}><div className="nav-icon"></div> <span>Админ</span></button>}
       </nav>
     </div>
