@@ -1,22 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 
-// ================= ФИЗИКА СНЕГА =================
-const SnowCanvas = () => {
+// ================= ЗИМНИЙ СНЕГ (С ПОГОДОЙ) =================
+const SnowCanvas = ({ intensity }) => {
   const canvasRef = useRef(null);
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
     let animationFrameId;
     canvas.width = window.innerWidth; canvas.height = window.innerHeight;
-    const flakes = Array.from({ length: 80 }).map(() => ({
+    const flakeCount = intensity === 1 ? 40 : intensity === 2 ? 120 : 300;
+    const flakes = Array.from({ length: flakeCount }).map(() => ({
       x: Math.random() * canvas.width, y: Math.random() * canvas.height,
-      radius: Math.random() * 3 + 0.5, speedY: Math.random() * 1.5 + 0.5,
+      radius: Math.random() * 2.5 + 0.5, speedY: Math.random() * 1.5 + 0.5,
       swing: Math.random() * Math.PI * 2, swingSpeed: Math.random() * 0.02 + 0.01,
     }));
     const draw = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
       ctx.beginPath();
       flakes.forEach(flake => {
         flake.y += flake.speedY; flake.swing += flake.swingSpeed;
@@ -27,748 +28,549 @@ const SnowCanvas = () => {
       ctx.fill(); animationFrameId = requestAnimationFrame(draw);
     };
     draw(); return () => cancelAnimationFrame(animationFrameId);
-  }, []);
+  }, [intensity]);
   return <canvas ref={canvasRef} className="snow-canvas" />;
 };
 
-// ================= ФИЗИКА ШАРИКА =================
-const PvpBallCanvas = ({ isSpinning }) => {
+// ================= КОНФЕТТИ =================
+const Confetti = () => {
+  const pieces = Array.from({ length: 70 }).map((_, i) => {
+    const colors = ['#ff3b30', '#00e676', '#32ade6', '#ffcc00', '#af52de', '#ffffff'];
+    return {
+      id: i,
+      left: Math.random() * 100,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      delay: Math.random() * 0.3,
+      duration: Math.random() * 1.5 + 1.5,
+      size: Math.random() * 8 + 6,
+      rotation: Math.random() * 360,
+    };
+  });
+
+  return (
+    <div className="confetti-container">
+      {pieces.map(p => (
+        <div
+          key={p.id} className="confetti-piece"
+          style={{
+            left: `${p.left}%`, backgroundColor: p.color,
+            animationDelay: `${p.delay}s`, animationDuration: `${p.duration}s`,
+            width: `${p.size}px`, height: `${p.size}px`,
+            transform: `rotate(${p.rotation}deg)`,
+          }}
+        />
+      ))}
+    </div>
+  );
+};
+
+// ================= PLINKO =================
+const PlinkoGame = ({ onWin, balance, setBalance }) => {
   const canvasRef = useRef(null);
-  const ballRef = useRef({ x: 150, y: 150, vx: 0, vy: 0, radius: 15, friction: 0.995, bounce: 0.95 });
-  useEffect(() => {
+  const [bet, setBet] = useState('');
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [result, setResult] = useState(null);
+  const animationRef = useRef();
+
+  const pegs = [];
+  const rows = 8;
+  const pegRadius = 4;
+  const ballRadius = 8;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c <= r; c++) {
+      pegs.push({ x: 150 + (c - r / 2) * 30, y: 50 + r * 30, radius: pegRadius, hit: false });
+    }
+  }
+
+  const startGame = () => {
+    const amount = parseFloat(bet);
+    if (isNaN(amount) || amount <= 0 || amount > balance) return alert('Недостаточно средств!');
+    setBalance(prev => prev - amount);
+    setIsPlaying(true);
+    setResult(null);
+
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
-    canvas.width = 300; canvas.height = 300;
-    let animationFrameId;
-    if (isSpinning) {
-      ballRef.current.vx = (Math.random() - 0.5) * 10;
-      ballRef.current.vy = (Math.random() - 0.5) * 10;
-    }
-    const draw = () => {
+    let ball = { x: 150, y: 20, vx: 0, vy: 0, radius: ballRadius };
+    let pegHits = pegs.map(p => ({ ...p, hit: false }));
+
+    const animate = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.beginPath(); ctx.arc(150, 150, 140, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 6; ctx.stroke();
-      const ball = ballRef.current;
-      if (isSpinning) {
-        ball.x += ball.vx; ball.y += ball.vy;
-        ball.vx *= ball.friction; ball.vy *= ball.friction;
-        const dist = Math.sqrt(Math.pow(ball.x - 150, 2) + Math.pow(ball.y - 150, 2));
-        if (dist + ball.radius > 140) {
-          const angle = Math.atan2(ball.y - 150, ball.x - 150);
-          const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
-          const newVx = Math.cos(angle) * speed * ball.bounce;
-          const newVy = Math.sin(angle) * speed * ball.bounce;
-          ball.x = 150 + Math.cos(angle) * (140 - ball.radius);
-          ball.y = 150 + Math.sin(angle) * (140 - ball.radius);
-          ball.vx = -newVx + (Math.random() - 0.5) * 2;
-          ball.vy = -newVy + (Math.random() - 0.5) * 2;
+      pegHits.forEach(p => {
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fillStyle = p.hit ? '#ffcc00' : '#555'; ctx.fill();
+      });
+
+      if (isPlaying) {
+        ball.vy += 0.2; ball.x += ball.vx; ball.y += ball.vy;
+        pegHits.forEach(p => {
+          const dist = Math.sqrt((ball.x - p.x) ** 2 + (ball.y - p.y) ** 2);
+          if (dist < ball.radius + p.radius) {
+            const angle = Math.atan2(ball.y - p.y, ball.x - p.x);
+            ball.vx = Math.cos(angle) * 3 + (Math.random() - 0.5) * 2;
+            ball.vy = -Math.abs(Math.sin(angle) * 4);
+            p.hit = true; setTimeout(() => p.hit = false, 200);
+          }
+        });
+
+        ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff'; ctx.shadowBlur = 15; ctx.shadowColor = '#fff'; ctx.fill(); ctx.shadowBlur = 0;
+
+        if (ball.y > 300) {
+          setIsPlaying(false);
+          const multiplier = [0.2, 0.5, 1.2, 2, 5, 2, 1.2, 0.5, 0.2][Math.floor(Math.random() * 9)];
+          const winAmt = (amount * multiplier).toFixed(2);
+          setBalance(prev => parseFloat((prev + parseFloat(winAmt)).toFixed(3)));
+          setResult({ mult: multiplier, win: winAmt });
+          onWin(amount, `x${multiplier}`, multiplier > 1);
+          return;
         }
       }
-      const gradient = ctx.createRadialGradient(ball.x - 5, ball.y - 5, 2, ball.x, ball.y, ball.radius);
-      gradient.addColorStop(0, '#fff'); gradient.addColorStop(1, '#ff0040');
-      ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
-      ctx.fillStyle = gradient; ctx.fill(); ctx.shadowBlur = 20; ctx.shadowColor = '#ff0040';
-      animationFrameId = requestAnimationFrame(draw);
+      animationRef.current = requestAnimationFrame(animate);
     };
-    draw(); return () => cancelAnimationFrame(animationFrameId);
-  }, [isSpinning]);
-  return <canvas ref={canvasRef} className="pvp-ball-canvas" />;
-};
+    animate();
+  };
 
-// ================= ЗВУК ВЗРЫВА =================
-const playExplosionSound = () => {
-  const AudioContext = window.AudioContext || window.webkitAudioContext;
-  if (!AudioContext) return;
-  const ctx = new AudioContext();
-  const bufferSize = ctx.sampleRate * 0.5;
-  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
-  const noise = ctx.createBufferSource(); noise.buffer = buffer;
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'lowpass'; filter.frequency.setValueAtTime(1000, ctx.currentTime);
-  filter.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.4);
-  const gain = ctx.createGain(); gain.gain.setValueAtTime(0.3, ctx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
-  noise.connect(filter); filter.connect(gain); gain.connect(ctx.destination); noise.start();
-};
+  useEffect(() => { return () => cancelAnimationFrame(animationRef.current); }, []);
 
-// ================= ДАННЫЕ =================
-const TG_COLORS = [
-  { id: 'black', name: 'Черный', value: '#1c1c1e' }, { id: 'gray', name: 'Серый', value: '#333333' },
-  { id: 'lightgray', name: 'Светло-серый', value: '#666666' }, { id: 'blue', name: 'Синий', value: '#007aff' },
-  { id: 'cyan', name: 'Голубой', value: '#32ade6' }, { id: 'purple', name: 'Фиолетовый', value: '#af52de' },
-  { id: 'gold', name: 'Золотой', value: '#ffcc00' }, { id: 'orange', name: 'Оранжевый', value: '#ff9500' },
-  { id: 'red', name: 'Красный', value: '#ff3b30' }, { id: 'green', name: 'Зеленый', value: '#34c759' },
-];
-
-const INITIAL_GIFTS = [
-  { id: 'g1', name: 'Мишка', price: 0.10, iconClass: 'icon-bear', rarity: 'common', bgColor: '#af52de' },
-  { id: 'g2', name: 'Ракета', price: 0.50, iconClass: 'icon-rocket', rarity: 'rare', bgColor: '#32ade6' },
-  { id: 'g3', name: 'Кристалл', price: 5.00, iconClass: 'icon-crystal', rarity: 'epic', bgColor: '#32ade6' },
-  { id: 'g4', name: 'Сердце', price: 50.0, iconClass: 'icon-heart', rarity: 'legendary', bgColor: '#ffcc00' },
-];
-
-const RARITIES = [
-  { id: 'common', label: 'Обычный', color: '#aaa' }, { id: 'rare', label: 'Редкий', color: '#00b0ff' },
-  { id: 'epic', label: 'Эпический', color: '#9c27b0' }, { id: 'legendary', label: 'Легендарный', color: '#ffd700' },
-  { id: 'mythic', label: 'Мифический', color: '#ff4d4d' },
-];
-
-const getRarityColor = (rarityId) => {
-  switch (rarityId) {
-    case 'common': return '#af52de'; case 'rare': return '#32ade6';
-    case 'epic': return '#32ade6'; case 'legendary': return '#ffcc00';
-    case 'mythic': return '#ff3b30'; default: return '#333';
-  }
-};
-
-const TASKS = [
-  { id: 1, title: 'Сыграйте в PvP 3 раза', progress: 0, max: 3, reward: 10, iconClass: 'icon-pvp' },
-  { id: 2, title: 'Сделайте 5 ставок', progress: 0, max: 5, reward: 25, iconClass: 'icon-dice' },
-  { id: 3, title: 'Скрафтите 1 подарок', progress: 0, max: 1, reward: 50, iconClass: 'icon-craft' },
-];
-
-const VIP_LEVELS = [
-  { name: 'Iron', gram: 1000, bonus: '1000 билетов', iconClass: 'icon-vip-iron', color: '#888' },
-  { name: 'Bronze', gram: 5000, bonus: '2500 билетов', iconClass: 'icon-vip-bronze', color: '#cd7f32' },
-  { name: 'Silver', gram: 10000, bonus: '5000 билетов', iconClass: 'icon-vip-silver', color: '#c0c0c0' },
-  { name: 'Gold', gram: 25000, bonus: '10000 билетов', iconClass: 'icon-vip-gold', color: '#ffd700' },
-];
-
-const TOP_PLAYERS = [
-  { id: 1, name: 'Clever Kraken', score: '12.4M', avatarClass: 'avatar-1', rank: 1 },
-  { id: 2, name: 'Te**TG', score: '12.2M', avatarClass: 'avatar-2', rank: 2 },
-  { id: 3, name: 'ma**tg', score: '9.9M', avatarClass: 'avatar-3', rank: 3 },
-  { id: 4, name: 'zz**z0', score: '7.5M', avatarClass: 'avatar-4', rank: 4 },
-];
-
-// ================= КОМПОНЕНТ LIVE =================
-const LiveTicker = () => {
-  const events = [
-    { id: 1, type: 'green', iconClass: 'icon-diamond' },
-    { id: 2, type: 'green', iconClass: 'icon-diamond' },
-    { id: 3, type: 'purple', iconClass: 'icon-poop' },
-    { id: 4, type: 'green', iconClass: 'icon-diamond' },
-    { id: 5, type: 'green', iconClass: 'icon-diamond' },
-    { id: 6, type: 'green', iconClass: 'icon-diamond' },
-    { id: 7, type: 'purple', iconClass: 'icon-backpack' },
-  ];
   return (
-    <div className="live-wrapper">
-      <div className="live-left">
-        <div className="live-dot"></div>
-        <span className="live-text">Live</span>
+    <div className="game-screen fade-in">
+      <h2 className="section-title">Plinko</h2>
+      <div className="plinko-board glass">
+        <canvas ref={canvasRef} width={300} height={300} />
+        {result && (
+          <div className={`plinko-result ${result.mult >= 1 ? 'win' : 'lose'}`}>
+            {result.mult >= 1 ? '🎉 ВЫИГРЫШ' : '💥 ПРОИГРЫШ'} <br/> x{result.mult} ({result.win} GRAM)
+          </div>
+        )}
       </div>
-      <div className="live-scroll-container">
-        <div className="live-scroll">
-          {[...events, ...events].map((e, i) => (
-            <div key={i} className={`live-card ${e.type}`}>
-              <div className={e.iconClass}></div>
-            </div>
-          ))}
-        </div>
+      <div className="bet-input-group">
+        <input type="number" placeholder="Сумма GRAM" value={bet} onChange={(e) => setBet(e.target.value)} disabled={isPlaying} />
+        <button className="btn-primary" onClick={startGame} disabled={isPlaying}>Запустить шарик</button>
       </div>
     </div>
   );
 };
 
-// ================= КОМПОНЕНТ КНОПКИ ЗВУКА =================
-const SoundController = () => {
-  const [isMuted, setIsMuted] = useState(false);
-  const audioRef = useRef(null);
-  useEffect(() => {
-    audioRef.current = new Audio('/rust-theme.mp3'); 
-    audioRef.current.loop = true;
-    audioRef.current.volume = 0.3;
-    const startAudio = () => { audioRef.current.play().catch(() => {}); document.removeEventListener('click', startAudio); };
-    document.addEventListener('click', startAudio);
-    return () => { document.removeEventListener('click', startAudio); audioRef.current.pause(); };
-  }, []);
+// ================= UPGRADE =================
+const UpgradeGame = ({ onWin, balance, setBalance, gifts }) => {
+  const [selectedGift, setSelectedGift] = useState(null);
+  const [targetGift, setTargetGift] = useState(null);
+  const [chance, setChance] = useState(50);
+  const [isSpinning, setIsSpinning] = useState(false);
+  const [result, setResult] = useState(null);
+  const [rotation, setRotation] = useState(0);
+  const [isFastSpin, setIsFastSpin] = useState(false);
+  const [showInventory, setShowInventory] = useState(false);
+  const [showTargets, setShowTargets] = useState(false);
 
-  const toggleMute = () => {
-    if (audioRef.current) {
-      if (isMuted) audioRef.current.play().catch(() => {});
-      else audioRef.current.pause();
-      setIsMuted(!isMuted);
-    }
+  useEffect(() => {
+    if (selectedGift && targetGift) {
+      const rawChance = (selectedGift.price / targetGift.price) * 0.95; 
+      setChance(parseFloat((rawChance * 100).toFixed(1)));
+    } else setChance(50);
+  }, [selectedGift, targetGift]);
+
+  const handleSelectGift = (gift) => {
+    setSelectedGift(gift); setShowInventory(false);
+    if (targetGift) setChance(parseFloat(((gift.price / targetGift.price) * 0.95 * 100).toFixed(1)));
   };
 
+  const handleSelectTarget = (gift) => {
+    setTargetGift(gift); setShowTargets(false);
+    if (selectedGift) setChance(parseFloat(((selectedGift.price / gift.price) * 0.95 * 100).toFixed(1)));
+  };
+
+  const applyMultiplier = (mult) => {
+    if (!selectedGift) return alert('Сначала выберите свой подарок!');
+    const targetPrice = selectedGift.price * mult;
+    setTargetGift({ ...selectedGift, price: targetPrice, id: 'target_' + Date.now() });
+    setChance(parseFloat(((selectedGift.price / targetPrice) * 0.95 * 100).toFixed(1)));
+  };
+
+  const applyChance = (targetChance) => {
+    if (!selectedGift) return alert('Сначала выберите свой подарок!');
+    const targetPrice = (selectedGift.price / (targetChance / 100)) * 0.95;
+    setTargetGift({ ...selectedGift, price: targetPrice, id: 'target_' + Date.now() });
+    setChance(targetChance);
+  };
+
+  const startGame = () => {
+    if (!selectedGift || !targetGift) return alert('Выберите подарок и цель!');
+    setBalance(prev => prev - selectedGift.price);
+    setIsSpinning(true); setResult(null);
+
+    const isWin = Math.random() * 100 < chance;
+    let targetAngle = isWin ? Math.random() * (chance * 3.6) : (chance * 3.6) + Math.random() * ((100 - chance) * 3.6);
+    const extraSpins = isFastSpin ? 720 : 1800; 
+    setRotation(rotation + extraSpins + targetAngle);
+
+    setTimeout(() => {
+      setIsSpinning(false);
+      if (isWin) {
+        const winAmt = targetGift.price;
+        setBalance(prev => parseFloat((prev + winAmt).toFixed(3)));
+        setResult({ win: true, amt: winAmt });
+        onWin(selectedGift.price, `x${(targetGift.price / selectedGift.price).toFixed(2)}`, true);
+      } else {
+        setResult({ win: false });
+        onWin(selectedGift.price, 'Краш', false);
+      }
+    }, isFastSpin ? 1000 : 4000);
+  };
+
+  const radius = 130;
+  const circumference = 2 * Math.PI * radius;
+  
   return (
-    <button className={`sound-btn ${isMuted ? 'muted' : ''}`} onClick={toggleMute}>
-      <div className="sound-icon"></div>
-      <div className={`slash-line ${isMuted ? 'active' : ''}`}></div>
-    </button>
+    <div className="game-screen fade-in" style={{ paddingBottom: '120px' }}>
+      {result && result.win && <Confetti />}
+      
+      <div className="upgrade-wheel-container">
+        <div className="upgrade-pointer"></div>
+        <svg className="upgrade-svg-wheel" viewBox="0 0 300 300" style={{ transform: `rotate(${rotation}deg)`, transition: isSpinning ? `transform ${isFastSpin ? '1s' : '4s'} cubic-bezier(0.05, 0.9, 0.1, 1)` : 'none' }}>
+          <circle cx="150" cy="150" r={radius} fill="#1c1c24" stroke="#333" strokeWidth="10" />
+          <circle cx="150" cy="150" r={radius} fill="none" stroke="#00e676" strokeWidth="15" strokeDasharray={`${(chance / 100) * circumference} ${circumference}`} strokeDashoffset={circumference * 0.25} transform="rotate(-90 150 150)" style={{ filter: 'drop-shadow(0 0 10px rgba(0,230,118,0.5))', transition: 'stroke-dasharray 0.5s ease' }} />
+          <circle cx="150" cy="150" r={radius} fill="none" stroke="#ff4d4d" strokeWidth="15" strokeDasharray={`${((100 - chance) / 100) * circumference} ${circumference}`} strokeDashoffset={circumference * 0.25 - ((chance / 100) * circumference)} transform="rotate(-90 150 150)" style={{ opacity: 0.3, transition: 'stroke-dasharray 0.5s ease' }} />
+          {Array.from({ length: 40 }).map((_, i) => <line key={i} x1="150" y1="10" x2="150" y2="20" stroke="rgba(255,255,255,0.3)" strokeWidth="2" transform={`rotate(${i * 9} 150 150)`} />)}
+        </svg>
+
+        <div className="upgrade-center-circle glass">
+          {result ? (result.win ? <span className="win-text">УСПЕХ</span> : <span className="lose-text">КРАШ</span>) : (
+            <><div className="gift-icon-center">🎁</div><span className="chance-text">{selectedGift && targetGift ? `${chance}%` : 'ВЫБЕРИТЕ ПОДАРКИ'}</span></>
+          )}
+        </div>
+      </div>
+
+      <div className="upgrade-selection-row">
+        <div className="upgrade-select-box glass" onClick={() => setShowInventory(true)}>
+          {selectedGift ? (
+            <div className="selected-gift-preview"><div className="gift-img-circle">{selectedGift.image ? <img src={selectedGift.image} /> : '🎁'}</div><span>{selectedGift.price} GRAM</span></div>
+          ) : (
+            <><div className="plus-circle">+</div><span className="box-title">Выберите подарки</span><span className="box-sub">Из вашего инвентаря</span></>
+          )}
+        </div>
+
+        <div className="upgrade-arrow"><div className="arrow-circle">→</div></div>
+
+        <div className="upgrade-select-box glass" onClick={() => setShowTargets(true)}>
+          {targetGift ? (
+            <div className="selected-gift-preview"><div className="gift-img-circle">{targetGift.image ? <img src={targetGift.image} /> : '🎁'}</div><span>{targetGift.price.toFixed(2)} GRAM</span></div>
+          ) : (
+            <><div className="plus-circle empty">+</div><span className="box-title">Выберите цель</span><span className="box-sub">Или пресет ниже</span></>
+          )}
+        </div>
+      </div>
+
+      <div className="fast-spin-row" onClick={() => setIsFastSpin(!isFastSpin)}>
+        <div className={`toggle-switch ${isFastSpin ? 'on' : ''}`}><div className="toggle-knob"></div></div>
+        <span className="fast-spin-text">⚡ Быстрое вращение</span>
+      </div>
+
+      <div className="upgrade-quick-buttons">
+        <button onClick={() => applyMultiplier(2)}>x2</button>
+        <button onClick={() => applyMultiplier(4)}>x4</button>
+        <button onClick={() => applyMultiplier(10)}>x10</button>
+        <button onClick={() => applyChance(35)}>35%</button>
+        <button onClick={() => applyChance(55)}>55%</button>
+        <button onClick={() => applyChance(75)}>75%</button>
+      </div>
+
+      <button className={`upgrade-start-btn ${selectedGift && targetGift ? 'active' : ''}`} onClick={startGame} disabled={isSpinning || !selectedGift || !targetGift}>
+        {isSpinning ? 'Улучшаем...' : 'Выберите подарки для улучшения'}
+      </button>
+
+      {showInventory && (
+        <div className="bottom-sheet-overlay" onClick={() => setShowInventory(false)}>
+          <div className="bottom-sheet" onClick={e => e.stopPropagation()}>
+            <div className="sheet-header"><h3>Выберите подарок</h3><button className="close-sheet" onClick={() => setShowInventory(false)}>✕</button></div>
+            <div className="inventory-list-modal">
+              {gifts.map(g => (
+                <div key={g.id} className="inv-item-row" onClick={() => handleSelectGift(g)}>
+                  <div className="inv-img">{g.image ? <img src={g.image} /> : '🎁'}</div>
+                  <div className="inv-info"><span>{g.name}</span><span className="price">{g.price} GRAM</span></div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showTargets && (
+        <div className="bottom-sheet-overlay" onClick={() => setShowTargets(false)}>
+          <div className="bottom-sheet" onClick={e => e.stopPropagation()}>
+            <div className="sheet-header"><h3>Выберите цель</h3><button className="close-sheet" onClick={() => setShowTargets(false)}>✕</button></div>
+            <div className="inventory-list-modal">
+              {gifts.map(g => (
+                <div key={g.id} className="inv-item-row" onClick={() => handleSelectTarget(g)}>
+                  <div className="inv-img">{g.image ? <img src={g.image} /> : '🎁'}</div>
+                  <div className="inv-info"><span>{g.name}</span><span className="price">{g.price} GRAM</span></div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ================= PVP HUB =================
+const PvpHub = ({ onWin, balance, setBalance }) => {
+  const [phase, setPhase] = useState('waiting');
+  const [time, setTime] = useState(20);
+  const [iceBank, setIceBank] = useState(0);
+  const [fireBank, setFireBank] = useState(0);
+  const [bet, setBet] = useState('');
+  const [mySide, setMySide] = useState(null);
+  const [winner, setWinner] = useState(null);
+  const [showResultModal, setShowResultModal] = useState(false);
+  const [activeTab, setActiveTab] = useState('all');
+  const [players, setPlayers] = useState([
+    { id: 1, name: 'Ice БОТ', team: 'ice', bet: 83.31, isBot: true, avatar: '🤖' },
+    { id: 2, name: 'Fire БОТ', team: 'fire', bet: 9.91, isBot: true, avatar: '👹' }
+  ]);
+
+  useEffect(() => {
+    if (phase === 'waiting') {
+      const t = setTimeout(() => setPhase('betting'), 2000);
+      return () => clearTimeout(t);
+    }
+    if (phase === 'betting') {
+      const botInterval = setInterval(() => {
+        const isIce = Math.random() > 0.5;
+        const amount = Math.floor(Math.random() * 50) + 10;
+        setPlayers(prev => [...prev, { id: Date.now(), name: `Player_${Math.floor(Math.random()*1000)}`, team: isIce ? 'ice' : 'fire', bet: amount, isBot: true, avatar: '👤' }]);
+        if (isIce) setIceBank(p => p + amount); else setFireBank(p => p + amount);
+      }, 1500);
+
+      const timer = setInterval(() => {
+        setTime(p => {
+          if (p <= 1) {
+            clearInterval(timer); clearInterval(botInterval);
+            setPhase('result');
+            const total = iceBank + fireBank;
+            const iceWin = Math.random() * 100 < (iceBank / total) * 100;
+            setWinner(iceWin ? 'ice' : 'fire');
+            setTimeout(() => setShowResultModal(true), 1000);
+            return 0;
+          }
+          return p - 1;
+        });
+      }, 1000);
+      return () => { clearInterval(timer); clearInterval(botInterval); };
+    }
+  }, [phase, iceBank, fireBank]);
+
+  const placeBet = (side) => {
+    const amt = parseFloat(bet);
+    if (isNaN(amt) || amt <= 0 || amt > balance) return alert('Недостаточно средств!');
+    setBalance(prev => prev - amt); setMySide(side);
+    setPlayers(prev => [...prev, { id: 'me', name: 'Вы', team: side, bet: amt, isBot: false, avatar: '👦' }]);
+    if (side === 'ice') setIceBank(p => p + amt); else setFireBank(p => p + amt);
+    onWin(amt, side, false);
+  };
+
+  const total = iceBank + fireBank;
+  const icePerc = total === 0 ? 50 : Math.round((iceBank / total) * 100);
+  const firePerc = total === 0 ? 50 : Math.round((fireBank / total) * 100);
+
+  return (
+    <div className="game-screen fade-in" style={{ paddingBottom: '120px' }}>
+      <div className="pvp-header">
+        <div className="pvp-bank ice"><span>❄️ Ice</span> <b>{iceBank.toFixed(2)}</b></div>
+        <div className="pvp-timer-circle"><span>{phase === 'betting' ? time : 'VS'}</span></div>
+        <div className="pvp-bank fire"><span>🔥 Fire</span> <b>{fireBank.toFixed(2)}</b></div>
+      </div>
+
+      <div className="pvp-arena-exact">
+        <div className="arena-bg"></div>
+        <div className="pvp-percent ice">{icePerc}%</div>
+        <div className="pvp-percent fire">{firePerc}%</div>
+        {phase === 'waiting' && <div className="arena-text">Ожидание игроков</div>}
+        {phase === 'result' && <div className="arena-text">Победа {winner === 'ice' ? 'Ice' : 'Fire'}!</div>}
+      </div>
+
+      <div className="pvp-tabs">
+        <button className={activeTab === 'all' ? 'active' : ''} onClick={() => setActiveTab('all')}>Все {players.length}</button>
+        <button className={activeTab === 'ice' ? 'active' : ''} onClick={() => setActiveTab('ice')}>❄️ Ice {players.filter(p=>p.team==='ice').length}</button>
+        <button className={activeTab === 'fire' ? 'active' : ''} onClick={() => setActiveTab('fire')}>🔥 Fire {players.filter(p=>p.team==='fire').length}</button>
+      </div>
+
+      <div className="pvp-player-list">
+        {players.filter(p => activeTab === 'all' || p.team === activeTab).map(p => (
+          <div key={p.id} className="pvp-player-row glass">
+            <div className="avatar">{p.avatar}</div>
+            <div className="info">
+              <div className="name">{p.name} <span className="tag">{p.isBot ? 'БОТ' : 'ВЫ'}</span></div>
+              <div className="perc">{((p.bet / (p.team === 'ice' ? iceBank : fireBank)) * 100).toFixed(1)}% команды {p.team}</div>
+            </div>
+            <div className="bet-val">💎 {p.bet.toFixed(2)}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="pvp-bottom-panel">
+        <div className="input-row">
+          <button className="icon-btn">🎁</button>
+          <input type="number" placeholder="0.17" value={bet} onChange={(e) => setBet(e.target.value)} disabled={mySide !== null || phase !== 'betting'} />
+        </div>
+        <div className="btn-row">
+          <button className="btn-ice" onClick={() => placeBet('ice')} disabled={mySide !== null || phase !== 'betting'}>❄️ За Ice</button>
+          <button className="btn-fire" onClick={() => placeBet('fire')} disabled={mySide !== null || phase !== 'betting'}>🔥 За Fire</button>
+        </div>
+      </div>
+
+      {showResultModal && (
+        <div className="pvp-modal-overlay">
+          <div className="pvp-modal">
+            <div className="modal-header">
+              <div className={`modal-icon ${winner}`}>{winner === 'ice' ? '❄️' : '🔥'}</div>
+              <div className="modal-title">Победа {winner === 'ice' ? 'Ice' : 'Fire'}!</div>
+              <button className="close-modal" onClick={() => { setShowResultModal(false); window.location.reload(); }}>✕</button>
+            </div>
+            <div className="modal-stats">
+              <div className="stat ice">❄️ Ice <span>ПОРАЖЕНИЕ</span> <b>6.76</b></div>
+              <div className="stat fire">🔥 Fire <span>ПОБЕДА</span> <b>128.02</b></div>
+            </div>
+            <div className="payouts-title">Выплаты <span>9 победителей</span></div>
+            <div className="payouts-list">
+              <div className="payout-row"><div className="avatar">👹</div><div className="name">Fire БОТ<br/><small>66.7%</small></div><div className="val">💎 4.05</div><div className="profit">+4.05</div></div>
+              <div className="payout-row"><div className="avatar">👤</div><div className="name">Dreamy Titan<br/><small>30.4%</small></div><div className="val">💎 1.85</div><div className="profit">+1.85</div></div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 };
 
 // ================= ГЛАВНЫЙ КОМПОНЕНТ =================
 const App = () => {
-  const [username, setUsername] = useState('guest');
-  // АДМИНКА: Теперь проверяем LocalStorage
   const [isAdmin, setIsAdmin] = useState(() => localStorage.getItem('isAdmin') === 'true');
   const [clickCount, setClickCount] = useState(0);
-
-  const loadState = (key, defaultValue) => {
-    try { const saved = localStorage.getItem(key); return saved ? JSON.parse(saved) : defaultValue; } catch { return defaultValue; }
-  };
-
-  const [balance, setBalance] = useState(loadState('balance', 0.000));
-  const [gifts, setGifts] = useState(loadState('gifts', INITIAL_GIFTS));
-  const [cases, setCases] = useState(loadState('cases', []));
-  const [tasks, setTasks] = useState(loadState('tasks', TASKS));
-  const [activeTab, setActiveTab] = useState('home');
+  const [balance, setBalance] = useState(() => JSON.parse(localStorage.getItem('balance') || '0.000'));
   const [activeGame, setActiveGame] = useState(null);
+  const [activeTab, setActiveTab] = useState('home');
+  const [history, setHistory] = useState(() => JSON.parse(localStorage.getItem('history') || '[]'));
+  const [weather, setWeather] = useState(1);
+  const [showGiftModal, setShowGiftModal] = useState(false);
 
-  const [lastBonus, setLastBonus] = useState(() => localStorage.getItem('lastBonus') || 0);
-  const [canClaimBonus, setCanClaimBonus] = useState(false);
-
-  const [showTopUp, setShowTopUp] = useState(false);
-  const [topUpAmount, setTopUpAmount] = useState(100);
-
-  // --- PVP TVT ---
-  const [pvpSide, setPvpSide] = useState(null);
-  const [pvpBet, setPvpBet] = useState('');
-  const [pvpTimeLeft, setPvpTimeLeft] = useState(20);
-  const [isPvpBetting, setIsPvpBetting] = useState(false);
-  const [teamBets, setTeamBets] = useState({ fire: 0, ice: 0 });
-  const [pvpResultSide, setPvpResultSide] = useState(null);
-  const [pvpState, setPvpState] = useState('waiting');
-
-  // --- MINES ---
-  const [minesGrid, setMinesGrid] = useState([]);
-  const [minesBet, setMinesBet] = useState('');
-  const [isMinesActive, setIsMinesActive] = useState(false);
-  const [mineCount, setMineCount] = useState(3);
-
-  // --- КРАФТ ---
-  const [craftRisk, setCraftRisk] = useState('normal');
-  const [craftSlots, setCraftSlots] = useState(Array(10).fill(null));
-  const [isCrafting, setIsCrafting] = useState(false);
-  const [craftResult, setCraftResult] = useState(null);
-
-  // --- CRASH ---
-  const [crashMultiplier, setCrashMultiplier] = useState(1.00);
-  const [isCrashing, setIsCrashing] = useState(false);
-  const [crashResult, setCrashResult] = useState(null);
-  const [crashBet, setCrashBet] = useState('');
-  const [rocketY, setRocketY] = useState(100);
-  const [rocketRotate, setRocketRotate] = useState(0);
-  const [history, setHistory] = useState(() => JSON.parse(localStorage.getItem('crashHistory') || '[]'));
-
-  // --- АДМИН ---
-  const [newCaseName, setNewCaseName] = useState('');
-  const [newCasePrice, setNewCasePrice] = useState('');
-  const [newCaseIconClass, setNewCaseIconClass] = useState('icon-case');
-  const [editingCaseId, setEditingCaseId] = useState(null);
-
+  // АДМИН ДАННЫЕ
+  const [gifts, setGifts] = useState(() => JSON.parse(localStorage.getItem('gifts') || '[]'));
+  const [cases, setCases] = useState(() => JSON.parse(localStorage.getItem('cases') || '[]'));
   const [newGiftName, setNewGiftName] = useState('');
   const [newGiftPrice, setNewGiftPrice] = useState('');
-  const [newGiftIconClass, setNewGiftIconClass] = useState('icon-gift');
-  const [newGiftRarity, setNewGiftRarity] = useState('common');
-  const [newGiftBgColor, setNewGiftBgColor] = useState('#333333');
-  const [editingGiftId, setEditingGiftId] = useState(null);
-
-  const [isOpeningCase, setIsOpeningCase] = useState(false);
-  const [caseResult, setCaseResult] = useState(null);
+  const [newGiftImage, setNewGiftImage] = useState('');
+  const [newCaseName, setNewCaseName] = useState('');
+  const [newCasePrice, setNewCasePrice] = useState('');
+  const [newCaseImage, setNewCaseImage] = useState('');
 
   useEffect(() => {
     localStorage.setItem('balance', JSON.stringify(balance));
     localStorage.setItem('gifts', JSON.stringify(gifts));
     localStorage.setItem('cases', JSON.stringify(cases));
-    localStorage.setItem('tasks', JSON.stringify(tasks));
-    localStorage.setItem('crashHistory', JSON.stringify(history));
-  }, [balance, gifts, cases, tasks, history]);
+    localStorage.setItem('history', JSON.stringify(history));
+  }, [balance, gifts, cases, history]);
 
   useEffect(() => {
-    if (Date.now() - lastBonus > 24 * 60 * 60 * 1000) setCanClaimBonus(true);
-  }, [lastBonus]);
+    const t = setInterval(() => setWeather(p => p === 3 ? 1 : p + 1), 30000);
+    return () => clearInterval(t);
+  }, []);
 
-  const claimDailyBonus = () => {
-    if (!canClaimBonus) return;
-    setBalance(prev => parseFloat((prev + 0.05).toFixed(3)));
-    setLastBonus(Date.now());
-    localStorage.setItem('lastBonus', Date.now());
-    setCanClaimBonus(false);
-    alert('Бонус получен: 0.05 GRAM!');
+  const addLog = (game, bet, result, win) => {
+    setHistory(prev => [{ id: Date.now(), game, bet, result, win }, ...prev].slice(0, 10));
   };
 
-  // ================= СЕКРЕТНЫЙ ВХОД В АДМИНКУ =================
   const handleAvatarClick = () => {
-    const newCount = clickCount + 1;
-    setClickCount(newCount);
-    
-    if (newCount >= 5) {
-      const pwd = prompt("Введите пароль администратора:");
-      if (pwd === 'burmalbba') {
-        setIsAdmin(true);
-        localStorage.setItem('isAdmin', 'true');
-        alert("Доступ разрешен!");
-      } else if (pwd !== null) {
-        alert("Неверный пароль!");
-      }
+    const nc = clickCount + 1; setClickCount(nc);
+    if (nc >= 5) {
+      const pwd = prompt("Введите пароль:");
+      if (pwd === 'burmalbba') { setIsAdmin(true); localStorage.setItem('isAdmin', 'true'); alert('Админка активирована!'); }
       setClickCount(0);
     }
     setTimeout(() => setClickCount(0), 3000);
   };
-  
-  const handleTopUp = () => {
-    setBalance(prev => parseFloat((prev + (topUpAmount * 0.01)).toFixed(3)));
-    setShowTopUp(false);
-    alert(`Пополнено на ${(topUpAmount * 0.01).toFixed(3)} GRAM!`);
+
+  const createGift = () => {
+    if (!newGiftName || !newGiftPrice) return alert('Заполните имя и цену');
+    setGifts(prev => [...prev, { id: 'g' + Date.now(), name: newGiftName, price: parseFloat(newGiftPrice), image: newGiftImage }]);
+    setNewGiftName(''); setNewGiftPrice(''); setNewGiftImage('');
   };
 
-  const updateTaskProgress = (taskId) => {
-    setTasks(prev => prev.map(t => t.id === taskId ? { ...t, progress: Math.min(t.progress + 1, t.max) } : t));
-  };
-
-  // --- PVP ЛОГИКА ---
-  const placeTvTBet = (side) => {
-    const amount = parseFloat(pvpBet);
-    if (isNaN(amount) || amount <= 0 || amount > balance) return alert('Недостаточно средств!');
-    setBalance(prev => parseFloat((prev - amount).toFixed(3)));
-    setPvpSide(side);
-    setTeamBets(prev => ({ ...prev, [side]: prev[side] + amount }));
-    setIsPvpBetting(true);
-    setPvpTimeLeft(20);
-    updateTaskProgress(1);
-  };
-
-  const resetPvpTvT = () => {
-    setPvpSide(null); setPvpBet(''); setPvpTimeLeft(20);
-    setIsPvpBetting(false); setTeamBets({ fire: 0, ice: 0 });
-    setPvpResultSide(null); setPvpState('waiting');
-  };
-
-  useEffect(() => {
-    if (activeGame === 'pvp' && isPvpBetting && pvpTimeLeft > 0) {
-      const timer = setInterval(() => setPvpTimeLeft(prev => prev - 1), 1000);
-      return () => clearInterval(timer);
-    } else if (pvpTimeLeft === 0 && isPvpBetting) {
-      setIsPvpBetting(false);
-      setPvpState('spinning');
-      setTimeout(() => {
-        const totalFire = teamBets.fire;
-        const totalIce = teamBets.ice;
-        const totalBank = totalFire + totalIce;
-        const fireChance = totalBank > 0 ? (totalFire / totalBank) * 100 : 50;
-        const random = Math.random() * 100;
-        const winningSide = random <= fireChance ? 'fire' : 'ice';
-        setPvpResultSide(winningSide);
-        setPvpState('result');
-        if (pvpSide === winningSide && pvpBet > 0) {
-          const userBet = parseFloat(pvpBet);
-          const winMultiplier = winningSide === 'fire' ? (totalBank / totalFire) : (totalBank / totalIce);
-          setBalance(prev => parseFloat((prev + (userBet * winMultiplier * 0.95)).toFixed(3)));
-        }
-        setTimeout(resetPvpTvT, 5000);
-      }, 3000);
-    }
-  }, [activeGame, isPvpBetting, pvpTimeLeft, teamBets, pvpSide, pvpBet]);
-
-  useEffect(() => {
-    if (isPvpBetting && activeGame === 'pvp') {
-      const botTimer = setInterval(() => {
-        const randomSide = Math.random() > 0.5 ? 'fire' : 'ice';
-        const randomAmount = parseFloat((Math.random() * 0.5 + 0.1).toFixed(2));
-        setTeamBets(prev => ({ ...prev, [randomSide]: prev[randomSide] + randomAmount }));
-      }, 2000);
-      return () => clearInterval(botTimer);
-    }
-  }, [isPvpBetting, activeGame]);
-
-  // --- MINES ЛОГИКА ---
-  const startMines = () => {
-    const amount = parseFloat(minesBet);
-    if (isNaN(amount) || amount <= 0 || amount > balance) return alert('Недостаточно средств!');
-    setBalance(prev => parseFloat((prev - amount).toFixed(3)));
-    setIsMinesActive(true);
-    updateTaskProgress(2);
-    const totalCells = 25;
-    const newGrid = Array(totalCells).fill({ type: 'safe', revealed: false });
-    let minesPlaced = 0;
-    while (minesPlaced < mineCount) {
-      const randIdx = Math.floor(Math.random() * totalCells);
-      if (newGrid[randIdx].type === 'safe') { newGrid[randIdx] = { type: 'mine', revealed: false }; minesPlaced++; }
-    }
-    setMinesGrid([...newGrid]);
-  };
-
-  const revealCell = (index) => {
-    if (!isMinesActive || minesGrid[index].revealed) return;
-    const newGrid = [...minesGrid];
-    newGrid[index].revealed = true;
-    setMinesGrid(newGrid);
-    if (newGrid[index].type === 'mine') {
-      setMinesGrid(newGrid.map(cell => ({ ...cell, revealed: true })));
-      setIsMinesActive(false);
-      setTimeout(() => alert("Вы попали на мину!"), 100);
-    } else {
-      const revealedCount = newGrid.filter(c => c.revealed && c.type === 'safe').length;
-      if (revealedCount === 25 - mineCount) {
-        const winAmount = (parseFloat(minesBet) * (1 + revealedCount * 0.1)).toFixed(3);
-        setBalance(prev => parseFloat((prev + parseFloat(winAmount)).toFixed(3)));
-        setIsMinesActive(false);
-        setTimeout(() => alert(`Поле очищено! Выигрыш ${winAmount} GRAM`), 100);
-      }
-    }
-  };
-
-  // --- КРАФТ ЛОГИКА ---
-  const handleAddGiftToCraft = (gift) => {
-    const emptyIndex = craftSlots.indexOf(null);
-    if (emptyIndex !== -1) { const newSlots = [...craftSlots]; newSlots[emptyIndex] = gift; setCraftSlots(newSlots); }
-  };
-
-  const handleRemoveGift = (index) => {
-    const newSlots = [...craftSlots]; newSlots[index] = null; setCraftSlots(newSlots);
-  };
-
-  const startCraft = () => {
-    const filledSlots = craftSlots.filter(s => s !== null);
-    const minItems = craftRisk === 'safe' ? 2 : craftRisk === 'normal' ? 3 : 5;
-    if (filledSlots.length < minItems) return alert(`Нужно минимум ${minItems} подарков!`);
-    setIsCrafting(true); setCraftResult(null);
-    updateTaskProgress(3);
-    setTimeout(() => {
-      setIsCrafting(false);
-      const totalValue = filledSlots.reduce((acc, g) => acc + g.price, 0);
-      let multiplier = 1, chance = 50;
-      if (craftRisk === 'safe') { multiplier = 1.2; chance = 80; }
-      if (craftRisk === 'normal') { multiplier = 2.0; chance = 50; }
-      if (craftRisk === 'risky') { multiplier = 10.0; chance = 10; }
-      if (Math.random() * 100 < chance) {
-        const reward = (totalValue * multiplier).toFixed(3);
-        setCraftResult({ success: true, message: `Успех! Получено ${reward} GRAM` });
-        setBalance(prev => parseFloat((prev + parseFloat(reward)).toFixed(3)));
-      } else {
-        setCraftResult({ success: false, message: 'Крафт не удался. Подарки сгорели.' });
-      }
-      setCraftSlots(Array(10).fill(null));
-    }, 2000);
-  };
-
-  // --- CRASH ЛОГИКА ---
-  useEffect(() => {
-    if (isCrashing) {
-      let pos = 100, speed = 2, rot = 0;
-      const interval = setInterval(() => {
-        speed += 0.05; pos -= speed; rot += 0.5;
-        if (pos < 0) pos = 100;
-        setRocketY(pos); setRocketRotate(rot);
-      }, 50);
-      return () => clearInterval(interval);
-    }
-  }, [isCrashing]);
-
-  const startCrash = () => {
-    const amount = parseFloat(crashBet);
-    if (isNaN(amount) || amount <= 0 || amount > balance) return alert('Недостаточно средств!');
-    setBalance(prev => parseFloat((prev - amount).toFixed(3)));
-    setIsCrashing(true); setCrashResult(null); setCrashMultiplier(1.00);
-    setRocketY(100); setRocketRotate(0);
-    const crashPoint = Math.random() < 0.05 ? 1.00 : parseFloat((Math.random() * 10 + 1).toFixed(2));
-    let currentMultiplier = 1.00;
-    const interval = setInterval(() => {
-      currentMultiplier += 0.02;
-      setCrashMultiplier(parseFloat(currentMultiplier.toFixed(2)));
-      if (currentMultiplier >= crashPoint) {
-        clearInterval(interval);
-        setIsCrashing(false);
-        playExplosionSound();
-        setCrashResult({ win: false, message: `Ракета улетела на x${crashPoint}!` });
-        setHistory(prev => [{ multiplier: crashPoint, win: false }, ...prev].slice(0, 10));
-        setRocketY(100);
-      }
-    }, 40);
-    setTimeout(() => {
-      clearInterval(interval);
-      if (isCrashing) {
-        setIsCrashing(false);
-        const profit = amount * currentMultiplier;
-        setBalance(prev => parseFloat((prev + profit).toFixed(3)));
-        setCrashResult({ win: true, message: `Вы забрали x${currentMultiplier.toFixed(2)}!` });
-        setHistory(prev => [{ multiplier: currentMultiplier, win: true }, ...prev].slice(0, 10));
-        setRocketY(100);
-      }
-    }, 10000);
-  };
-
-  // --- АДМИН ЛОГИКА ---
-  const handleCreateGift = () => {
-    if (!newGiftName || !newGiftPrice) return alert('Заполните имя и цену!');
-    setGifts(prev => [...prev, { id: 'g' + Date.now(), name: newGiftName, price: parseFloat(newGiftPrice), iconClass: newGiftIconClass, rarity: newGiftRarity, bgColor: newGiftBgColor }]);
-    setNewGiftName(''); setNewGiftPrice(''); setNewGiftIconClass('icon-gift'); setNewGiftRarity('common'); setNewGiftBgColor('#333333');
-  };
-
-  const handleCreateCase = () => {
-    if (!newCaseName || !newCasePrice) return alert('Заполните имя и цену кейса');
-    setCases(prev => [...prev, { id: 'c' + Date.now(), name: newCaseName, price: parseFloat(newCasePrice), iconClass: newCaseIconClass, gifts: [] }]);
-    setNewCaseName(''); setNewCasePrice(''); setNewCaseIconClass('icon-case');
-  };
-
-  // ================= ЭКРАНЫ =================
-  const HomeScreen = () => (
-    <div className="screen fade-in">
-      <LiveTicker />
-      <div className="promo-banner">
-        <div className="banner-icons"><div className="icon-santa"></div><div className="icon-tree"></div><div className="icon-gift"></div></div>
-        <h2>С Новым Годом!</h2>
-        <p>Баланс: {balance.toFixed(3)} GRAM</p>
-        {canClaimBonus && <button onClick={claimDailyBonus} style={{marginTop: '10px', padding: '8px 15px', background: '#ffd700', color: '#000', border: 'none', borderRadius: '10px', fontWeight: 'bold'}}>Забрать бонус</button>}
-      </div>
-      <h3 className="section-title">Режимы</h3>
-      <div className="modes-grid">
-        <div className="mode-card glass" onClick={() => { setActiveGame('pvp'); setActiveTab('game'); }}>
-          <div className="mode-icon icon-pvp"></div><span className="mode-name">PvP Арена</span><span className="mode-desc">Играй против ботов</span>
-        </div>
-        <div className="mode-card glass" onClick={() => { setActiveGame('mines'); setActiveTab('game'); }}>
-          <div className="mode-icon icon-mines"></div><span className="mode-name">Mines</span><span className="mode-desc">Найди все алмазы</span>
-        </div>
-        <div className="mode-card glass" onClick={() => { setActiveGame('craft'); setActiveTab('game'); }}>
-          <div className="mode-icon icon-craft"></div><span className="mode-name">Крафт</span><span className="mode-desc">Объединяй подарки</span>
-        </div>
-        <div className="mode-card glass" onClick={() => { setActiveGame('crash'); setActiveTab('game'); }}>
-          <div className="mode-icon icon-rocket"></div><span className="mode-name">Ракетка</span><span className="mode-desc">Лети к иксам</span>
-        </div>
-      </div>
-      {cases.length > 0 && (
-        <>
-          <h3 className="section-title" style={{ marginTop: '20px' }}>Кейсы</h3>
-          <div className="inventory-grid">
-            {cases.map(c => (
-              <div key={c.id} className="inventory-card glass" onClick={() => alert(`Кейс ${c.name} скоро откроется!`)}>
-                <div className={`inv-icon ${c.iconClass}`}></div><div className="inv-name">{c.name}</div><div className="inv-price">{c.price} GRAM</div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
-
-  const TasksScreen = () => (
-    <div className="screen fade-in">
-      <h2 className="section-title">Задания</h2>
-      <div className="tasks-list">
-        {tasks.map(task => (
-          <div key={task.id} className="task-card glass">
-            <div className={`task-icon ${task.iconClass}`}></div>
-            <div className="task-content">
-              <div className="task-title">{task.title}</div>
-              <div className="task-progress-bar"><div className="task-progress-fill" style={{ width: `${(task.progress / task.max) * 100}%` }}></div></div>
-              <div className="task-footer"><span>{task.progress}/{task.max}</span><span className="task-reward">{task.reward} GRAM</span></div>
-            </div>
-            <button className="task-btn" onClick={() => setTasks(prev => prev.map(t => t.id === task.id ? { ...t, progress: 0 } : t))} disabled={task.progress < task.max}>Забрать</button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-
-  const RatingScreen = () => (
-    <div className="screen fade-in">
-      <h2 className="section-title">Рейтинг</h2>
-      <div className="top-3-podium">
-        {TOP_PLAYERS.slice(0, 3).map((player, idx) => (
-          <div key={player.id} className={`podium-place place-${idx + 1}`}>
-            <div className={`podium-avatar ${player.avatarClass}`}></div>
-            <div className="podium-name">{player.name}</div>
-            <div className="podium-score">{player.score}</div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-
-  const ProfileScreen = () => (
-    <div className="screen fade-in">
-      <div className="profile-header">
-        <div className="profile-avatar"></div>
-        <h2>{username}</h2>
-        <span className="profile-rank">{isAdmin ? 'Админ' : 'Нет статуса'}</span>
-      </div>
-      <h3 className="section-title">VIP Уровни</h3>
-      <div className="vip-list">
-        {VIP_LEVELS.map((level, idx) => (
-          <div key={idx} className="vip-item glass">
-            <div className={`vip-item-icon ${level.iconClass}`}></div>
-            <div className="vip-item-info"><span className="vip-item-name">{level.name} (Заблокировано)</span><span className="vip-item-gram">{level.gram} GRAM</span></div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-
-  const InventoryScreen = () => (
-    <div className="screen fade-in">
-      <h2 className="section-title">Инвентарь</h2>
-      <div className="inventory-grid">
-        {gifts.map(gift => (
-          <div key={gift.id} className="inventory-card glass" style={{ background: gift.bgColor }}>
-            <div className={`inv-icon ${gift.iconClass}`}></div>
-            <div className="inv-name">{gift.name}</div>
-            <div className="inv-price">{gift.price} GRAM</div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-
-  const MinesScreen = () => (
-    <div className="game-screen fade-in">
-      <button className="back-btn" onClick={() => { setActiveGame(null); setActiveTab('home'); }}>← Назад</button>
-      <div className="mines-board">
-        {minesGrid.length > 0 ? minesGrid.map((cell, idx) => (
-          <div key={idx} className="cell" onClick={() => revealCell(idx)}>
-            <div className={`cell-inner ${cell.revealed ? 'flipped' : ''}`}>
-              <div className="cell-front"></div>
-              <div className={`cell-back ${cell.type === 'mine' ? 'mine' : 'safe'}`}></div>
-            </div>
-          </div>
-        )) : <div className="empty-grid">Выберите ставку для старта</div>}
-      </div>
-      <div className="bet-input-group">
-        <input type="number" placeholder="Сумма GRAM" value={minesBet} onChange={(e) => setMinesBet(e.target.value)} disabled={isMinesActive} />
-        <button className="btn-primary" onClick={startMines} disabled={isMinesActive}>Начать игру</button>
-      </div>
-    </div>
-  );
-
-  const CraftScreen = () => (
-    <div className="game-screen fade-in">
-      <button className="back-btn" onClick={() => { setActiveGame(null); setActiveTab('home'); }}>← Назад</button>
-      <h2 className="section-title">Крафт</h2>
-      <div className="risk-selector">
-        <button className={craftRisk === 'safe' ? 'active safe' : ''} onClick={() => setCraftRisk('safe')}>Safe</button>
-        <button className={craftRisk === 'normal' ? 'active normal' : ''} onClick={() => setCraftRisk('normal')}>Normal</button>
-        <button className={craftRisk === 'risky' ? 'active risky' : ''} onClick={() => setCraftRisk('risky')}>Risky</button>
-      </div>
-      <div className="craft-grid">
-        {craftSlots.map((slot, index) => (
-          <div key={index} className={`craft-slot ${slot ? 'filled' : ''}`} onClick={() => slot && handleRemoveGift(index)}>
-            {slot ? <div className={slot.iconClass}></div> : '+'}
-          </div>
-        ))}
-      </div>
-      <button className="btn-primary" onClick={startCraft} disabled={isCrafting}>Запустить</button>
-    </div>
-  );
-
-  const CrashScreen = () => (
-    <div className="game-screen fade-in">
-      <button className="back-btn" onClick={() => { setActiveGame(null); setActiveTab('home'); }}>← Назад</button>
-      <h2 className="section-title">Ракетка</h2>
-      <div className="crash-graph glass">
-        <div className="crash-rocket" style={{ top: `${rocketY}%`, transform: `translateX(-50%) rotate(${rocketRotate}deg)` }}>
-          <div className="icon-rocket"></div>
-        </div>
-        <div className="crash-multiplier" style={{ color: crashResult?.win === false ? '#ff4d4d' : '#00e676' }}>x{crashMultiplier.toFixed(2)}</div>
-      </div>
-      <div className="bet-input-group">
-        <input type="number" placeholder="Сумма GRAM" value={crashBet} onChange={(e) => setCrashBet(e.target.value)} disabled={isCrashing} />
-        <button className="btn-primary" onClick={startCrash} disabled={isCrashing}>Запустить</button>
-      </div>
-    </div>
-  );
-
-  const PvpScreen = () => (
-    <div className="game-screen fade-in">
-      <button className="back-btn" onClick={() => { setActiveGame(null); setActiveTab('home'); resetPvpTvT(); }}>← Назад</button>
-      <div className="tvt-info glass">
-        <div className="tvt-team fire"><span>Fire</span><span>{teamBets.fire.toFixed(2)} GRAM</span></div>
-        <div className="tvt-team ice"><span>Ice</span><span>{teamBets.ice.toFixed(2)} GRAM</span></div>
-      </div>
-      {!pvpSide && !isPvpBetting && (
-        <div className="tvt-actions">
-          <input type="number" placeholder="Сумма GRAM" value={pvpBet} onChange={(e) => setPvpBet(e.target.value)} className="tvt-input" />
-          <div className="tvt-buttons">
-            <button className="tvt-btn fire" onClick={() => placeTvTBet('fire')}>За Fire</button>
-            <button className="tvt-btn ice" onClick={() => placeTvTBet('ice')}>За Ice</button>
-          </div>
-        </div>
-      )}
-      {pvpState === 'result' && (
-        <div className="tvt-result glass">
-          <h3>Победила {pvpResultSide === 'fire' ? 'Fire' : 'Ice'}!</h3>
-          <button className="btn-primary" onClick={resetPvpTvT}>Снова</button>
-        </div>
-      )}
-    </div>
-  );
-
-  const AdminScreen = () => {
-    if (!isAdmin) return <div className="screen"><h2>Доступ запрещен</h2></div>;
-    return (
-      <div className="screen fade-in">
-        <h2 className="section-title" style={{ color: '#ffd700' }}>Админка</h2>
-        
-        <div className="admin-section glass">
-          <h3>Добавить подарок</h3>
-          <div className="form-group">
-            <input type="text" placeholder="Название" value={newGiftName} onChange={(e) => setNewGiftName(e.target.value)} />
-            <input type="number" placeholder="Цена" value={newGiftPrice} onChange={(e) => setNewGiftPrice(e.target.value)} />
-          </div>
-          <button className="btn-primary" onClick={handleCreateGift}>Добавить</button>
-        </div>
-
-        <div className="admin-section glass">
-          <h3>Добавить кейс</h3>
-          <div className="form-group">
-            <input type="text" placeholder="Название" value={newCaseName} onChange={(e) => setNewCaseName(e.target.value)} />
-            <input type="number" placeholder="Цена" value={newCasePrice} onChange={(e) => setNewCasePrice(e.target.value)} />
-          </div>
-          <button className="btn-primary" onClick={handleCreateCase}>Создать</button>
-        </div>
-
-        <div className="admin-section glass">
-          <h3>Баланс</h3>
-          <button className="btn-primary" onClick={() => setBalance(prev => parseFloat((prev + 1000).toFixed(3)))}>+1000 GRAM</button>
-        </div>
-
-        <div className="admin-section glass">
-          <button className="btn-primary" style={{ background: '#ff3b30' }} onClick={() => { setIsAdmin(false); localStorage.removeItem('isAdmin'); setActiveTab('home'); }}>Выйти из админки</button>
-        </div>
-      </div>
-    );
+  const createCase = () => {
+    if (!newCaseName || !newCasePrice) return alert('Заполните имя и цену');
+    setCases(prev => [...prev, { id: 'c' + Date.now(), name: newCaseName, price: parseFloat(newCasePrice), image: newCaseImage, items: [] }]);
+    setNewCaseName(''); setNewCasePrice(''); setNewCaseImage('');
   };
 
   return (
     <div className="app-wrapper">
-      <SnowCanvas />
+      <SnowCanvas intensity={weather} />
+      
       <header className="app-header glass">
         <div className="user-info">
           <div className="avatar" onClick={handleAvatarClick}></div>
-          <div className="username">{isAdmin ? 'Admin' : username}</div>
+          <div className="username">{isAdmin ? 'Admin' : 'User'}</div>
         </div>
-        <div className="header-right">
-          <SoundController />
-          <div className="balance-info" onClick={() => setShowTopUp(true)}>
-            <span>{balance.toFixed(3)}</span>
-          </div>
-        </div>
+        <div className="balance-info">💎 {balance.toFixed(2)}</div>
       </header>
 
       <main className="app-content">
-        {activeTab === 'home' && <HomeScreen />}
-        {activeTab === 'tasks' && <TasksScreen />}
-        {activeTab === 'rating' && <RatingScreen />}
-        {activeTab === 'profile' && <ProfileScreen />}
-        {activeTab === 'inventory' && <InventoryScreen />}
-        {activeTab === 'game' && activeGame === 'pvp' && <PvpScreen />}
-        {activeTab === 'game' && activeGame === 'mines' && <MinesScreen />}
-        {activeTab === 'game' && activeGame === 'craft' && <CraftScreen />}
-        {activeTab === 'game' && activeGame === 'crash' && <CrashScreen />}
-        {activeTab === 'admin' && <AdminScreen />}
+        {activeGame === 'plinko' && <PlinkoGame balance={balance} setBalance={setBalance} onWin={addLog} />}
+        {activeGame === 'upgrade' && <UpgradeGame balance={balance} setBalance={setBalance} onWin={addLog} gifts={gifts} />}
+        {activeGame === 'pvp' && <PvpHub balance={balance} setBalance={setBalance} onWin={addLog} />}
+        
+        {!activeGame && activeTab === 'home' && (
+          <div className="screen fade-in">
+            <div className="live-ticker glass">
+              <span className="live-dot"></span> Live
+              <div className="live-scroll">
+                {history.length > 0 ? history.map((h, i) => <span key={i} className="live-item">{h.game} {h.result}</span>) : <span className="live-item">Ожидание игроков...</span>}
+              </div>
+            </div>
+
+            <h3 className="section-title">Игры</h3>
+            <div className="modes-grid">
+              <div className="mode-card glass" onClick={() => setActiveGame('pvp')}><span className="mode-name">PvP Hub</span><span className="mode-desc">Fire vs Ice</span></div>
+              <div className="mode-card glass" onClick={() => setActiveGame('plinko')}><span className="mode-name">Plinko</span><span className="mode-desc">Физика шарика</span></div>
+              <div className="mode-card glass" onClick={() => setActiveGame('upgrade')}><span className="mode-name">Upgrade</span><span className="mode-desc">Шанс и Колесо</span></div>
+              <div className="mode-card glass" onClick={() => alert('Скоро')}><span className="mode-name">Mines</span><span className="mode-desc">Найди алмазы</span></div>
+            </div>
+          </div>
+        )}
+
+        {!activeGame && activeTab === 'admin' && isAdmin && (
+          <div className="screen fade-in">
+            <h2 className="section-title" style={{color: '#ffd700'}}>Админка</h2>
+            <div className="admin-section glass">
+              <h3>Создать подарок</h3>
+              <input type="text" placeholder="Название" value={newGiftName} onChange={e => setNewGiftName(e.target.value)} />
+              <input type="number" placeholder="Цена" value={newGiftPrice} onChange={e => setNewGiftPrice(e.target.value)} />
+              <input type="text" placeholder="Ссылка на картинку" value={newGiftImage} onChange={e => setNewGiftImage(e.target.value)} />
+              <button className="btn-primary" onClick={createGift}>Добавить</button>
+            </div>
+            <div className="admin-section glass">
+              <h3>Создать кейс</h3>
+              <input type="text" placeholder="Название" value={newCaseName} onChange={e => setNewCaseName(e.target.value)} />
+              <input type="number" placeholder="Цена" value={newCasePrice} onChange={e => setNewCasePrice(e.target.value)} />
+              <input type="text" placeholder="Ссылка на картинку" value={newCaseImage} onChange={e => setNewCaseImage(e.target.value)} />
+              <button className="btn-primary" onClick={createCase}>Создать</button>
+            </div>
+            <button className="btn-primary" style={{background: '#ff3b30', marginTop: '20px'}} onClick={() => { setIsAdmin(false); localStorage.removeItem('isAdmin'); setActiveTab('home'); }}>Выйти</button>
+          </div>
+        )}
       </main>
 
+      {activeGame && <button className="back-btn floating" onClick={() => setActiveGame(null)}>← Назад</button>}
+
       <nav className="bottom-nav glass">
-        <button className={activeTab === 'inventory' ? 'active' : ''} onClick={() => { setActiveTab('inventory'); setActiveGame(null); }}>Инвентарь</button>
-        <button className={activeTab === 'tasks' ? 'active' : ''} onClick={() => { setActiveTab('tasks'); setActiveGame(null); }}>Задания</button>
-        <button className={activeTab === 'home' ? 'active' : ''} onClick={() => { setActiveTab('home'); setActiveGame(null); }}>Главная</button>
-        <button className={activeTab === 'rating' ? 'active' : ''} onClick={() => { setActiveTab('rating'); setActiveGame(null); }}>Рейтинг</button>
-        <button className={activeTab === 'profile' ? 'active' : ''} onClick={() => { setActiveTab('profile'); setActiveGame(null); }}>Профиль</button>
-        {isAdmin && <button className={activeTab === 'admin' ? 'active' : ''} onClick={() => { setActiveTab('admin'); setActiveGame(null); }}>Админ</button>}
+        <button className={activeTab === 'inventory' ? 'active' : ''} onClick={() => { setActiveTab('inventory'); setActiveGame(null); }}><div className="nav-icon"></div> <span>Инвентарь</span></button>
+        <button className={activeTab === 'invite' ? 'active' : ''} onClick={() => alert('Скоро!')}><div className="nav-icon"></div> <span>Пригласить</span></button>
+        <button className={activeTab === 'home' ? 'active' : ''} onClick={() => { setActiveTab('home'); setActiveGame(null); }}><div className="nav-icon"></div> <span>Главная</span></button>
+        <button className={activeTab === 'rating' ? 'active' : ''} onClick={() => alert('Скоро!')}><div className="nav-icon"></div> <span>Рейтинг</span></button>
+        <button className={activeTab === 'tasks' ? 'active' : ''} onClick={() => alert('Скоро!')}><div className="nav-icon"></div> <span>Награды</span><div className="nav-badge">7</div></button>
+        {isAdmin && <button className={activeTab === 'admin' ? 'active' : ''} onClick={() => { setActiveTab('admin'); setActiveGame(null); }}><div className="nav-icon"></div> <span>Админ</span></button>}
       </nav>
     </div>
   );
